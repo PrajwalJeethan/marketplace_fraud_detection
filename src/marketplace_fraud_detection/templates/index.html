@@ -48,11 +48,16 @@
         <p class="score-line">Uncalibrated fraud-risk score: <strong id="fraud-score"></strong></p>
         <p id="threshold-note" class="explanation-note"></p>
         <div class="actions">
+          <label for="explanation-method">Explanation method</label>
+          <select id="explanation-method">
+            <option value="omission">Text omission (excerpt-level)</option>
+            <option value="lime">LIME (word-level approximation)</option>
+          </select>
           <button type="button" id="explain-button" disabled>Explain result</button>
         </div>
         <section id="explanation-panel" aria-live="polite" hidden>
           <h3>What influenced this result?</h3>
-          <p class="explanation-note">The same classifier is rerun with up to three text excerpts omitted. If removing an excerpt lowers the score, that text raised the score; if removing it raises the score, the text lowered it. This is a local sensitivity check, not hidden model reasoning.</p>
+          <p class="explanation-note">Text omission compares scores after removing excerpts. LIME fits a local surrogate to scores from perturbed text. Both are approximate local explanations, not causal effects or hidden model reasoning.</p>
           <p id="explanation-status" class="explanation-note" role="status" aria-live="polite"></p>
           <p id="explanation-summary" class="explanation-note"></p>
           <h4>Text that raised the fraud-risk score</h4>
@@ -60,7 +65,7 @@
           <h4>Text that lowered the fraud-risk score</h4>
           <ol id="risk-lowering-features" class="explanation-feature-list"></ol>
         </section>
-        <h3>Closest model-matched categories</h3>
+        <h3>Highest-scoring fraud-risk matches</h3>
         <p class="explanation-note">These are similarity matches, not evidence that a scam occurred.</p>
         <ol id="ranked-categories"></ol>
         <p class="model-name">Model: <span id="model-name"></span></p>
@@ -103,6 +108,7 @@
       const listingText = document.querySelector("#listing-text");
       const analyzeButton = document.querySelector("#analyze-button");
       const explainButton = document.querySelector("#explain-button");
+      const explanationMethod = document.querySelector("#explanation-method");
       const explanationPanel = document.querySelector("#explanation-panel");
       const humanReviewForm = document.querySelector("#human-review-form");
       const recordReviewButton = document.querySelector("#record-review-button");
@@ -229,6 +235,7 @@
         const explanationSummary = document.querySelector("#explanation-summary");
         const riskRaisingFeatures = document.querySelector("#risk-raising-features");
         const riskLoweringFeatures = document.querySelector("#risk-lowering-features");
+        const method = explanationMethod.value;
         explanationStatus.textContent = "Starting model explanation...";
         explanationSummary.textContent = "";
         riskRaisingFeatures.replaceChildren();
@@ -237,7 +244,11 @@
         try {
           const startResponse = await fetch(
             `/api/analyze/${encodeURIComponent(currentJobId)}/explain`,
-            { method: "POST" }
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ method })
+            }
           );
           const started = await readJsonResponse(startResponse);
           if (!startResponse.ok) {
@@ -247,10 +258,12 @@
           const timeoutAt = Date.now() + 300000;
           let explanation = null;
           while (Date.now() < timeoutAt) {
-            explanationStatus.textContent = "Checking how short excerpts affect the same model's score...";
+            explanationStatus.textContent = method === "lime"
+              ? "LIME is estimating local word contributions from perturbed text..."
+              : "Checking how short excerpts affect the same model's score...";
             await new Promise((resolve) => setTimeout(resolve, 750));
             const pollResponse = await fetch(
-              `/api/analyze/${encodeURIComponent(currentJobId)}/explain`
+              `/api/analyze/${encodeURIComponent(currentJobId)}/explain?method=${encodeURIComponent(method)}`
             );
             const pollData = await readJsonResponse(pollResponse);
             if (pollResponse.status === 202 && pollData.status === "processing") continue;
@@ -266,13 +279,20 @@
             return;
           }
 
-          explanationStatus.textContent = `${explanation.method} using the same classifier.`;
+          explanationStatus.textContent = explanation.method;
           explanationSummary.textContent = explanation.summary || explanation.message ||
             `Original fraud-risk score: ${(explanation.fraud_score * 100).toFixed(1)}%.`;
           const raised = [];
           const lowered = [];
           explanation.features.forEach((feature) => {
             const item = document.createElement("li");
+            if (method === "lime") {
+              item.textContent = feature.contribution > 0
+                ? `LIME associates "${feature.text}" with a locally higher fraud-risk score (estimated contribution: +${(feature.contribution * 100).toFixed(1)} score points).`
+                : `LIME associates "${feature.text}" with a locally lower fraud-risk score (estimated contribution: ${(feature.contribution * 100).toFixed(1)} score points).`;
+              (feature.contribution > 0 ? raised : lowered).push(item);
+              return;
+            }
             const categoryEffect = document.createElement("p");
             const originalScore = explanation.fraud_score;
             const omittedScore = feature.score_without_text;
@@ -355,16 +375,16 @@
               : data.label === "potentially_fraudulent"
                 ? "Potential warning signs"
                 : "No strong warning signs detected";
-          document.querySelector("#fraud-score").textContent =
-            `${(data.fraud_score * 100).toFixed(1)}%`;
-          document.querySelector("#threshold-note").textContent =
-            `Scores above ${(data.human_review_thresholds.lower_exclusive * 100).toFixed(0)}% and below ${(data.human_review_thresholds.upper_exclusive * 100).toFixed(0)}% require human review. Warning label cutoff: ${(data.threshold * 100).toFixed(0)}% (provisional).`;
           currentJobId = queued.job_id;
           dataThreshold = data.threshold;
           document.querySelector("#model-name").textContent = data.model;
           document.querySelector("#disclaimer").textContent = data.disclaimer;
           explanationPanel.hidden = true;
           explainButton.disabled = false;
+          document.querySelector("#fraud-score").textContent =
+            `${(data.fraud_score * 100).toFixed(1)}%`;
+          document.querySelector("#threshold-note").textContent =
+            `Scores above ${(data.human_review_thresholds.lower_exclusive * 100).toFixed(0)}% and below ${(data.human_review_thresholds.upper_exclusive * 100).toFixed(0)}% require human review. Warning label cutoff: ${(data.threshold * 100).toFixed(0)}% (provisional).`;
           const categories = document.querySelector("#ranked-categories");
           categories.replaceChildren(...data.ranked_categories.map((category) => {
             const item = document.createElement("li");

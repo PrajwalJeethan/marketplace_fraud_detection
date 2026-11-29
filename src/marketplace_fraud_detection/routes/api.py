@@ -12,6 +12,11 @@ from ..services import job_manager, model_service
 
 api = Blueprint("api", __name__)
 
+EXPLANATION_SERVICES = {
+    "omission": "explain_with_classifier",
+    "lime": "explain_with_lime",
+}
+
 
 def marketplace_service(name):
     registry = current_app.extensions.get("marketplace", {})
@@ -22,6 +27,7 @@ def marketplace_service(name):
         "get_analysis_job": job_manager.get_analysis_job,
         "analyze_listing": model_service.analyze_listing,
         "explain_with_classifier": model_service.explain_with_classifier,
+        "explain_with_lime": model_service.explain_with_lime,
         "analysis_executor": job_manager.analysis_executor,
         "record_human_review": lambda *args: review_repository.record_human_review(
             current_app.config["REVIEW_DB_PATH"], *args
@@ -165,28 +171,58 @@ def api_analysis_status(job_id):
 
 @api.post("/api/analyze/<job_id>/explain")
 def api_start_explanation(job_id):
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        return jsonify(error="Send a JSON object with an explanation method."), 400
+    method = payload.get("method", "omission")
+    if not isinstance(method, str) or method not in EXPLANATION_SERVICES:
+        return jsonify(error="Choose a valid explanation method."), 400
+
     job = marketplace_service("get_analysis_job")(job_id)
     if job is None:
         return jsonify(error="Analysis job was not found or has expired."), 404
     if not job["analysis_future"].done():
         return jsonify(error="Wait for the classification result first."), 409
-    if job["explanation_future"] is None:
+
+    explanation_futures = job.setdefault("explanation_futures", {})
+    if method == "omission" and job.get("explanation_future") is not None:
+        explanation_futures.setdefault(method, job["explanation_future"])
+    if method not in explanation_futures:
         analysis = job["analysis_future"].result()
-        job["explanation_future"] = marketplace_service("analysis_executor").submit(
-            marketplace_service("explain_with_classifier"),
-            job["text"],
-            analysis["fraud_score"],
-            analysis["fraud_category_scores"],
-        )
+        explain = marketplace_service(EXPLANATION_SERVICES[method])
+        if method == "omission":
+            future = marketplace_service("analysis_executor").submit(
+                explain,
+                job["text"],
+                analysis["fraud_score"],
+                analysis["fraud_category_scores"],
+            )
+        else:
+            future = marketplace_service("analysis_executor").submit(
+                explain,
+                job["text"],
+                analysis["fraud_score"],
+            )
+        explanation_futures[method] = future
+        if method == "omission":
+            job["explanation_future"] = future
     return jsonify(status="processing"), 202
 
 
 @api.get("/api/analyze/<job_id>/explain")
 def api_explanation_status(job_id):
+    method = request.args.get("method", "omission")
+    if method not in EXPLANATION_SERVICES:
+        return jsonify(error="Choose a valid explanation method."), 400
+
     job = marketplace_service("get_analysis_job")(job_id)
     if job is None:
         return jsonify(error="Analysis job was not found or has expired."), 404
-    future = job["explanation_future"]
+    future = job.get("explanation_futures", {}).get(method)
+    if future is None and method == "omission":
+        future = job.get("explanation_future")
     if future is None:
         return jsonify(error="Explanation has not been requested."), 409
     if not future.done():

@@ -56,8 +56,6 @@ def ensure_human_review_table(connection):
         )
         """
     )
-
-
 def record_human_review(database_path, job_id, analysis, decision, reviewer_id, rationale):
     review_id = uuid4().hex
     connection = connect_review_db(database_path)

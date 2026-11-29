@@ -55,6 +55,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertIn(b"not written to disk", response.data)
         self.assertIn(b"data-feedback", response.data)
         self.assertIn(b"Explain result", response.data)
+        self.assertIn(b"LIME (word-level approximation)", response.data)
         self.assertIn(b"Human review required", response.data)
         self.assertIn(b"Transparency and data use", response.data)
         self.assertIn(marketplace_app.MODEL_ID.encode(), response.data)
@@ -118,6 +119,46 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(response.json["fraud_score"], 0.12)
         self.assertNotIn("explanation", response.json)
 
+    def test_analysis_scores_speaker_turns_and_uses_highest_fraud_match(self):
+        conversation = (
+            "Buyer: Hi, is the laptop available?\n"
+            "Seller: Yes.\n"
+            "Buyer: Please pay a refundable insurance fee by bank transfer."
+        )
+        fee_label = marketplace_app.FRAUD_LABELS[-1]
+        classifier_inputs = []
+
+        def mock_classifier(texts, candidate_labels, **kwargs):
+            classifier_inputs.extend(texts)
+            results = []
+            for text in texts:
+                scores = {label: 0.05 for label in candidate_labels}
+                if "refundable insurance fee" in text:
+                    scores[fee_label] = 0.96
+                results.append({
+                    "labels": candidate_labels,
+                    "scores": [scores[label] for label in candidate_labels],
+                })
+            return results
+
+        result = marketplace_app.analyze_listing(conversation, mock_classifier)
+
+        self.assertIn(conversation, classifier_inputs)
+        self.assertIn(
+            "Buyer: Please pay a refundable insurance fee by bank transfer.",
+            classifier_inputs,
+        )
+        self.assertEqual(result["fraud_score"], 0.96)
+        self.assertEqual(result["label"], "potentially_fraudulent")
+        self.assertTrue(result["flagged"])
+        self.assertIn("highest match", result["disclaimer"])
+        self.assertTrue(
+            all(
+                category["label"] in marketplace_app.FRAUD_LABELS
+                for category in result["ranked_categories"]
+            )
+        )
+
     def test_human_review_band_is_exclusive_at_30_and_70_percent(self):
         cases = (
             (0.30, "likely_legitimate", False),
@@ -155,7 +196,10 @@ class MarketplaceAppTests(unittest.TestCase):
             "features": [{"text": "Pay a deposit.", "contribution": 0.5}],
         }
         listing = "Pay a deposit. Collection only."
-        category_scores = dict(zip(marketplace_app.FRAUD_LABELS, [0.82, 0.74, 0.12, 0.08, 0.19]))
+        category_scores = dict(zip(
+            marketplace_app.FRAUD_LABELS,
+            [0.82, 0.74, 0.12, 0.08, 0.19, 0.0, 0.0, 0.0],
+        ))
 
         with (
             patch.object(marketplace_app, "get_classifier", return_value=mock_classifier),
@@ -177,6 +221,66 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(explanation_response.status_code, 200)
         self.assertEqual(explanation_response.json["explanation"], explanation)
         explain.assert_called_once_with(listing, 0.82, category_scores)
+
+    def test_lime_explanation_can_be_requested_alongside_omission_check(self):
+        classifier_result = {
+            "labels": marketplace_app.CANDIDATE_LABELS,
+            "scores": [0.82, 0.74, 0.12, 0.08, 0.19, 0.15, 0.23],
+        }
+        omission_result = {"method": "omission"}
+        lime_result = {"method": "lime"}
+        listing = "Pay a deposit. Collection only."
+
+        with (
+            patch.object(
+                marketplace_app,
+                "get_classifier",
+                return_value=lambda *a, **k: classifier_result,
+            ),
+            patch.object(
+                marketplace_app, "explain_with_classifier", return_value=omission_result
+            ) as explain_omission,
+            patch.object(
+                marketplace_app, "explain_with_lime", return_value=lime_result
+            ) as explain_lime,
+        ):
+            queued = self.client.post("/api/analyze", json={"text": listing})
+            job_id = queued.json["job_id"]
+            self.client.get(f"/api/analyze/{job_id}")
+            self.client.post(
+                f"/api/analyze/{job_id}/explain",
+                json={"method": "lime"},
+            )
+            lime_response = self.client.get(
+                f"/api/analyze/{job_id}/explain?method=lime"
+            )
+            self.client.post(f"/api/analyze/{job_id}/explain")
+            omission_response = self.client.get(
+                f"/api/analyze/{job_id}/explain"
+            )
+
+        self.assertEqual(lime_response.status_code, 200)
+        self.assertEqual(lime_response.json["explanation"], lime_result)
+        self.assertEqual(omission_response.status_code, 200)
+        self.assertEqual(omission_response.json["explanation"], omission_result)
+        explain_lime.assert_called_once_with(listing, 0.82)
+        explain_omission.assert_called_once_with(
+            listing,
+            0.82,
+            dict(zip(
+                marketplace_app.FRAUD_LABELS,
+                [0.82, 0.74, 0.12, 0.08, 0.19, 0.0, 0.0, 0.0],
+            )),
+        )
+
+    def test_invalid_explanation_method_is_rejected(self):
+        response = self.client.post(
+            "/api/analyze/not-a-job/explain",
+            json={"method": "unknown"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("error", response.json)
 
     def test_human_review_persists_decision_without_listing_text(self):
         listing = "Private listing text is not part of the review record."
@@ -258,6 +362,39 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertFalse(explanation["features"][0]["flag_without_text"])
         self.assertIn("The classifier flagged this listing", explanation["summary"])
         self.assertIn('"Pay a deposit."', explanation["summary"])
+
+    def test_lime_explains_local_risk_score_contributions(self):
+        def mock_classifier(texts, **kwargs):
+            return [
+                {
+                    "labels": marketplace_app.CANDIDATE_LABELS,
+                    "scores": [
+                        0.9 if "deposit" in text.lower() else 0.2,
+                        0.1,
+                        0.1,
+                        0.1,
+                        0.1,
+                        0.2,
+                        0.2,
+                    ],
+                }
+                for text in texts
+            ]
+
+        explanation = marketplace_app.explain_with_lime(
+            "Pay a deposit. Collection only.",
+            0.9,
+            mock_classifier,
+        )
+
+        self.assertTrue(explanation["available"], explanation.get("message"))
+        self.assertEqual(explanation["method"], "LIME local surrogate")
+        deposit = next(
+            feature for feature in explanation["features"]
+            if feature["text"] == "deposit"
+        )
+        self.assertGreater(deposit["contribution"], 0)
+        self.assertIn("not a calibrated probability", explanation["summary"])
 
     def test_analysis_status_is_processing_while_job_runs(self):
         pending_future = Future()

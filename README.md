@@ -1,5 +1,13 @@
 # Marketplace Fraud Detection
 
+## Assignment documentation
+
+The [Responsible AI Task 1 write-up](docs/responsible_ai_task1.md) defines the
+recommended assignment title, explains the EU Trustworthy AI and human-centred
+AI framework choices, maps those principles to the prototype, and discusses
+real-world cases, sources, bias origins, evaluation, limitations, and the
+presentation structure.
+
 ## Project structure
 
 - `app.py` — backward-compatible local development entry point.
@@ -23,13 +31,22 @@ analysis request, so that request may take longer; subsequent requests reuse the
 locally cached model. Set `HF_MODEL_ID` to use another compatible model. The
 classifier batches label comparisons and uses CUDA when available.
 
-The **Explain result** button compares the same classifier's score on the
-original listing and on versions with up to three sentence/phrase groups
-omitted. This lightweight sensitivity check indicates which excerpts raise or
-lower the score and whether omitting one would flip the threshold decision. It
-does not train a model or reveal hidden model thoughts. The smaller default
-model may produce different scores, so evaluate it on representative examples
-before drawing conclusions about accuracy.
+Candidate descriptions include marketplace-conversation warning signs such as
+upfront courier or insurance fees, along with legitimate-sale comparisons. The
+classifier still uses the same pretrained model and has not been validated on
+representative conversation data; added labels do not guarantee detection or
+calibrate its scores. For text with `Buyer:`/`Seller:` turns, it scores the
+whole conversation and each turn and uses the highest fraud-category match.
+This can increase false positives; the displayed category matches are fraud
+categories only and are not probabilities.
+
+The **Explain result** control offers two on-demand methods: a same-classifier
+text omission check for up to three sentence/phrase groups, and LIME, which
+fits a local surrogate to perturbed-text scores to estimate word-level
+contributions. These are approximate local explanations, not causal effects
+or hidden model reasoning; the LIME contributions are not probabilities. The
+smaller default model may produce different scores, so evaluate it on
+representative examples before drawing conclusions about accuracy.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -39,10 +56,10 @@ python app.py
 Open <http://127.0.0.1:5000>. The JSON API is `POST /api/analyze` with a body
 such as `{"text": "Listing description..."}`. It queues analysis and returns
 a job ID; poll `GET /api/analyze/<job_id>` for the uncalibrated `fraud_score`,
-coarse label, and closest model-matched categories. The omission check runs
-only when the user clicks **Explain result**. The API equivalent is
-`POST /api/analyze/<job_id>/explain`, followed by polling
-`GET /api/analyze/<job_id>/explain` for the excerpt score changes.
+coarse label, and highest-scoring fraud-risk categories. Explanations run only when
+requested. `POST /api/analyze/<job_id>/explain` accepts
+`{"method": "omission"}` (the backward-compatible default) or
+`{"method": "lime"}`; poll the same endpoint with `?method=...` for results.
 
 The prototype keeps the human in control: it offers a risk signal only and
 does not take action on a listing. Reviewers can record a decision to confirm

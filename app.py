@@ -1,8 +1,3 @@
-"""Backward-compatible Flask entry point.
-
-The application implementation lives in ``src/marketplace_fraud_detection``.
-This module keeps the existing ``python app.py`` workflow and test imports.
-"""
 
 import os
 import sys
@@ -67,6 +62,7 @@ def create_analysis_job(function, text):
         analysis_jobs[job_id] = {
             "analysis_future": future,
             "explanation_future": None,
+            "explanation_futures": {},
             "created_at": time.monotonic(),
             "text": text.strip(),
         }
@@ -107,6 +103,14 @@ def explain_with_classifier(
         text,
         original_score,
         original_category_scores,
+        classifier=classifier or get_classifier(),
+    )
+
+
+def explain_with_lime(text, original_score, classifier=None):
+    return model_service.explain_with_lime(
+        text,
+        original_score,
         classifier=classifier or get_classifier(),
     )
 
@@ -167,6 +171,7 @@ registry = {
     "get_analysis_job": lambda *args, **kwargs: get_analysis_job(*args, **kwargs),
     "analyze_listing": lambda *args, **kwargs: analyze_listing(*args, **kwargs),
     "explain_with_classifier": lambda *args, **kwargs: explain_with_classifier(*args, **kwargs),
+    "explain_with_lime": lambda *args, **kwargs: explain_with_lime(*args, **kwargs),
     "analysis_executor": DynamicExecutor(),
     "record_human_review": lambda *args, **kwargs: record_human_review(*args, **kwargs),
     "record_usability_response": lambda *args, **kwargs: record_usability_response(*args, **kwargs),

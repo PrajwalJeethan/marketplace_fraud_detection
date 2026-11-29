@@ -77,21 +77,68 @@ def split_explanation_segments(text):
     return segments
 
 
-def analyze_listing(text, classifier=None):
-    classifier = classifier or get_classifier()
-    result = classifier(
-        text,
+def split_speaker_turns(text):
+    markers = list(
+        re.finditer(r"(?im)^\s*(?:buyer|seller)\s*:\s*", text)
+    )
+    if len(markers) < 2:
+        return []
+    return [
+        text[marker.start():markers[index + 1].start()].strip()
+        if index + 1 < len(markers)
+        else text[marker.start():].strip()
+        for index, marker in enumerate(markers)
+    ]
+
+
+def classify_texts(texts, classifier):
+    classifier_inputs = []
+    input_groups = []
+    for text in texts:
+        turns = split_speaker_turns(text)
+        input_groups.append([text, *turns] if turns else [text])
+        classifier_inputs.extend(input_groups[-1])
+
+    results = classifier(
+        classifier_inputs,
         candidate_labels=CANDIDATE_LABELS,
-        hypothesis_template="This listing is {}.",
+        hypothesis_template="This marketplace conversation contains {}.",
         multi_label=True,
         batch_size=CLASSIFIER_BATCH_SIZE,
         truncation=True,
     )
-    scores = dict(zip(result["labels"], result["scores"]))
-    fraud_category_scores = get_fraud_category_scores(result)
+    if isinstance(results, dict):
+        results = [results]
+    if len(results) != len(classifier_inputs):
+        raise RuntimeError("The classifier returned an unexpected number of results.")
+
+    grouped_scores = []
+    result_offset = 0
+    for group in input_groups:
+        scores_by_label = {}
+        for result in results[result_offset:result_offset + len(group)]:
+            for label, score in zip(result["labels"], result["scores"]):
+                scores_by_label[label] = max(
+                    scores_by_label.get(label, 0.0),
+                    float(score),
+                )
+        grouped_scores.append(scores_by_label)
+        result_offset += len(group)
+    return grouped_scores
+
+
+def analyze_listing(text, classifier=None):
+    classifier = classifier or get_classifier()
+    scores = classify_texts([text], classifier)[0]
+    fraud_category_scores = {
+        category: float(scores.get(category, 0.0))
+        for category in FRAUD_LABELS
+    }
     fraud_score = max(fraud_category_scores.values())
     ranked_categories = sorted(
-        scores.items(), key=lambda item: item[1], reverse=True
+        fraud_category_scores.items(),
+        key=lambda item: item[1],
+        reverse=True,
     )[:3]
     label, review_required, flagged = get_decision(fraud_score)
     ranked_categories = [
@@ -114,7 +161,11 @@ def analyze_listing(text, classifier=None):
         "model": MODEL_ID,
         "disclaimer": (
             "This uncalibrated score is not a probability or verified fraud "
-            "finding. The explanation compares the same classifier's score "
+            "finding. The model compares the conversation with fraud and "
+            "legitimate-sale descriptions. For buyer/seller dialogues, it also "
+            "scores individual turns; the result uses the highest match across "
+            "the conversation and its turns, which may increase false positives. "
+            "The explanation compares the same classifier's score "
             "when text excerpts are omitted; it is a local sensitivity check, "
             "not a transcript of the model's thoughts. Check the listing and "
             "decide for yourself. The warning label uses a provisional "
@@ -154,22 +205,18 @@ def explain_with_classifier(
         }
 
     try:
-        results = classifier(
-            masked_texts,
-            candidate_labels=CANDIDATE_LABELS,
-            hypothesis_template="This listing is {}.",
-            multi_label=True,
-            batch_size=CLASSIFIER_BATCH_SIZE,
-            truncation=True,
-        )
+        results = classify_texts(masked_texts, classifier)
         features = []
-        for index, result in enumerate(results):
+        for index, scores_without_text in enumerate(results):
             if index >= len(segments):
                 break
-            category_scores_without_text = get_fraud_category_scores(result)
+            category_scores_without_text = {
+                category: float(scores_without_text.get(category, 0.0))
+                for category in FRAUD_LABELS
+            }
             score_without_text = max(category_scores_without_text.values())
             category_changes = {
-                category: original_category_scores[category] - category_score
+                category: original_category_scores.get(category, 0.0) - category_score
                 for category, category_score in category_scores_without_text.items()
             }
             most_affected_category = max(
@@ -198,7 +245,7 @@ def explain_with_classifier(
         features.sort(key=lambda item: abs(item["contribution"]), reverse=True)
         risk_raising = [feature for feature in features if feature["contribution"] > 0]
         strongest_risk_signal = risk_raising[0] if risk_raising else None
-        label, review_required, flagged = get_decision(original_score)
+        _, review_required, flagged = get_decision(original_score)
         if review_required:
             summary = (
                 f"Human review is required: the score ({original_score:.1%}) is "
@@ -253,4 +300,79 @@ def explain_with_classifier(
             "flagged": original_score >= FRAUD_THRESHOLD,
             "features": [],
             "message": "Could not compare text segments with the classifier.",
+        }
+
+
+def explain_with_lime(text, original_score, classifier=None):
+    classifier = classifier or get_classifier()
+    try:
+        import numpy as np
+        from lime.lime_text import LimeTextExplainer
+
+        def score_texts(texts):
+            risk_scores = [
+                max(
+                    scores.get(category, 0.0)
+                    for category in FRAUD_LABELS
+                )
+                for scores in classify_texts(texts, classifier)
+            ]
+            return np.asarray(
+                [[1.0 - score, score] for score in risk_scores]
+            )
+
+        explainer = LimeTextExplainer(
+            class_names=["lower risk score", "higher risk score"],
+            random_state=0,
+        )
+        explanation = explainer.explain_instance(
+            text,
+            score_texts,
+            num_features=10,
+            num_samples=250,
+        )
+        features = []
+        for feature, contribution in explanation.as_list(label=1):
+            contribution = round(float(contribution), 4)
+            if contribution:
+                features.append(
+                    {
+                        "text": str(feature),
+                        "contribution": contribution,
+                    }
+                )
+        return {
+            "available": True,
+            "method": "LIME local surrogate",
+            "fraud_score": round(float(original_score), 4),
+            "threshold": FRAUD_THRESHOLD,
+            "review_required": (
+                HUMAN_REVIEW_LOWER_THRESHOLD
+                < original_score
+                < HUMAN_REVIEW_UPPER_THRESHOLD
+            ),
+            "flagged": original_score >= FRAUD_THRESHOLD,
+            "features": features,
+            "summary": (
+                "LIME approximates how text features affect this listing's "
+                "uncalibrated fraud-risk score, not a calibrated probability. "
+                "Contributions are local surrogate estimates, not causal "
+                "effects or model reasoning."
+            ),
+        }
+    except Exception as error:
+        logger.warning("LIME explanation failed: %s", error)
+        return {
+            "available": False,
+            "method": "LIME local surrogate",
+            "fraud_score": round(float(original_score), 4),
+            "threshold": FRAUD_THRESHOLD,
+            "review_required": (
+                HUMAN_REVIEW_LOWER_THRESHOLD
+                < original_score
+                < HUMAN_REVIEW_UPPER_THRESHOLD
+            ),
+            "flagged": original_score >= FRAUD_THRESHOLD,
+            "features": [],
+            "message": "Could not generate a LIME explanation with the classifier.",
         }

@@ -33,6 +33,7 @@ def create_analysis_job(function, text):
         analysis_jobs[job_id] = {
             "analysis_future": future,
             "explanation_future": None,
+            "explanation_futures": {},
             "created_at": time.monotonic(),
             "text": text.strip(),
         }
