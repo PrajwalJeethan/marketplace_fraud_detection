@@ -1,10 +1,10 @@
 # Synthetic challenge-set results
 
 - Examples: 40 (synthetic; 10 per scenario group)
-- Historical Ollama model tag: `qwen2.5:3b` (these results are not from Gemini)
+- Ollama model tag: `qwen2.5:3b`
 - Flag cutoff: fraud score >= 70%
 - Binary error counts treat only `potentially_fraudulent` as a positive prediction; `human_review_required` is not counted as a high-risk flag.
-- Scoring: Ollama assigned uncalibrated 0-1 match scores for each fraud pattern. The app uses the maximum fraud-category score across the full text and, for speaker-labeled dialogues, each turn.
+- Scoring: Ollama assigns uncalibrated 0-1 match scores for each fraud pattern. The app uses the maximum fraud-category score across the full text and, for speaker-labeled dialogues, each turn.
 
 ## Overall outcomes
 
@@ -46,7 +46,4 @@ counts above; it shows that the zero false positives among the 10 ordinary-sale
 challenge examples do not mean ordinary listings are always classified
 correctly.
 
-Reproduce the evaluation with the current Gemini integration by setting
-`GEMINI_API_KEY` and running `python scripts/evaluate_challenge_examples.py`.
-Running the script overwrites this historical report with fresh results for
-the configured `GEMINI_MODEL`.
+Reproduce with `python scripts/evaluate_challenge_examples.py`. The script queries the configured Ollama service. Pull the model with `ollama pull <model-tag>` before running it.

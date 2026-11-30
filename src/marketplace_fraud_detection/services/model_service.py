@@ -13,7 +13,7 @@ from ..config import (
     MAX_EXPLANATION_SEGMENTS,
     MODEL_ID,
 )
-from .gemini_classifier import GeminiClassifier
+from .ollama_classifier import OllamaClassifier
 
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def get_classifier():
-    return GeminiClassifier()
+    return OllamaClassifier()
 
 
 def get_fraud_score(result):
@@ -192,7 +192,7 @@ def analyze_listing(text, classifier=None):
         "model": MODEL_ID,
         "disclaimer": (
             "This uncalibrated score is not a probability or verified fraud "
-            "finding. Gemini estimates matches to fraud "
+            "finding. Ollama's language model estimates matches to fraud "
             "patterns. For buyer/seller dialogues, it also "
             "scores individual turns; the result uses the highest match across "
             "the conversation and its turns, which may increase false positives. "

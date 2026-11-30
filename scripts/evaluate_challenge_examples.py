@@ -136,11 +136,11 @@ def build_report(results):
         "# Synthetic challenge-set results",
         "",
         f"- Examples: {len(results)} (synthetic; 10 per scenario group)",
-        f"- Gemini model: `{MODEL_ID}`",
+        f"- Ollama model tag: `{MODEL_ID}`",
         f"- Flag cutoff: fraud score >= {FRAUD_THRESHOLD:.0%}",
         "- Binary error counts treat only `potentially_fraudulent` as a positive "
         "prediction; `human_review_required` is not counted as a high-risk flag.",
-        "- Scoring: Gemini assigns uncalibrated 0-1 match scores for each fraud "
+        "- Scoring: Ollama assigns uncalibrated 0-1 match scores for each fraud "
         "pattern. The app uses the maximum fraud-category score across the full "
         "text and, for speaker-labeled dialogues, each turn.",
         "",
@@ -199,8 +199,8 @@ def build_report(results):
             "report and scores may change.",
             "",
             "Reproduce with `python scripts/evaluate_challenge_examples.py`. The "
-            "script queries the Gemini API configured by `GEMINI_MODEL`. Set "
-            "`GEMINI_API_KEY` before running it.",
+            "script queries the configured Ollama service. Pull the model with "
+            "`ollama pull <model-tag>` before running it.",
             "",
         ]
     )

@@ -23,7 +23,7 @@
       <h1>Marketplace Listing Check</h1>
       <p class="intro">Review a listing for possible warning signs. The tool supports your judgement; it does not make decisions about listings.</p>
       <p class="model-name">Model: <code>{{ model_id }}</code></p>
-      <p class="privacy-note">Listing text is sent to the configured Gemini API for analysis and is held in server memory while the analysis job runs; it is not written to disk by this app. Human review decisions are saved in a local database; this demo has no reviewer authentication. Avoid entering personal information. <a href="/transparency">Transparency and data use</a></p>
+      <p class="privacy-note">Listing text is processed locally and not written to disk; it is held in server memory while the analysis job runs. Human review decisions are saved in a local database; this demo has no reviewer authentication. Avoid entering personal information. <a href="/transparency">Transparency and data use</a></p>
       <form id="listing-form">
         <label for="listing-text">Listing text</label>
         <textarea id="listing-text" name="text" maxlength="5000" required
