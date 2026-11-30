@@ -1,99 +1,99 @@
 import json
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from ..config import (
     FRAUD_LABELS,
-    MODEL_ID,
-    OLLAMA_BASE_URL,
-    OLLAMA_BATCH_SIZE,
-    OLLAMA_KEEP_ALIVE,
-    OLLAMA_LIME_MAX_BATCH_CHARS,
-    OLLAMA_TIMEOUT_SECONDS,
+    GEMINI_API_KEY,
+    GEMINI_BASE_URL,
+    GEMINI_BATCH_SIZE,
+    GEMINI_LIME_MAX_BATCH_CHARS,
+    GEMINI_TIMEOUT_SECONDS,
     LIME_BATCH_SIZE,
+    MODEL_ID,
 )
 
 
-class OllamaClassifier:
+class GeminiClassifier:
     def __init__(
         self,
         model=MODEL_ID,
-        base_url=OLLAMA_BASE_URL,
-        timeout=OLLAMA_TIMEOUT_SECONDS,
-        keep_alive=OLLAMA_KEEP_ALIVE,
-        batch_size=OLLAMA_BATCH_SIZE,
+        api_key=GEMINI_API_KEY,
+        timeout=GEMINI_TIMEOUT_SECONDS,
+        batch_size=GEMINI_BATCH_SIZE,
     ):
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
         self.timeout = timeout
-        self.keep_alive = keep_alive
         self.batch_size = batch_size
 
     @staticmethod
-    def _format_schema(detailed, count):
+    def _format_schema(detailed):
         if detailed:
             result_schema = {
-                "type": "object",
+                "type": "OBJECT",
                 "properties": {
                     "fraud_scores": {
-                        "type": "array",
-                        "items": {"type": "number"},
-                        "minItems": len(FRAUD_LABELS),
-                        "maxItems": len(FRAUD_LABELS),
+                        "type": "ARRAY",
+                        "items": {"type": "NUMBER"},
                     }
                 },
                 "required": ["fraud_scores"],
-                "additionalProperties": False,
             }
         else:
             result_schema = {
-                "type": "object",
-                "properties": {"fraud_score": {"type": "number"}},
+                "type": "OBJECT",
+                "properties": {"fraud_score": {"type": "NUMBER"}},
                 "required": ["fraud_score"],
-                "additionalProperties": False,
             }
         return {
-            "type": "object",
+            "type": "OBJECT",
             "properties": {
                 "results": {
-                    "type": "array",
+                    "type": "ARRAY",
                     "items": result_schema,
-                    "minItems": count,
-                    "maxItems": count,
                 }
             },
             "required": ["results"],
-            "additionalProperties": False,
         }
 
     def _request_batch(self, texts, prompt, detailed=True):
+        if not self.api_key:
+            raise RuntimeError(
+                "Set the GEMINI_API_KEY environment variable to use Gemini."
+            )
+
         request_body = json.dumps(
             {
-                "model": self.model,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are a cautious marketplace risk classifier. "
-                            "Return only the requested JSON object. Never infer "
-                            "fraud solely from language fluency or urgency."
-                        ),
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                "format": self._format_schema(detailed, len(texts)),
-                "stream": False,
-                "keep_alive": self.keep_alive,
-                "options": {
+                "systemInstruction": {
+                    "parts": [
+                        {
+                            "text": (
+                                "You are a cautious marketplace risk classifier. "
+                                "Return only the requested JSON object. Never infer "
+                                "fraud solely from language fluency or urgency."
+                            )
+                        }
+                    ]
+                },
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
                     "temperature": 0,
-                    "num_predict": 1024 if detailed else 512,
+                    "maxOutputTokens": 1024 if detailed else 512,
+                    "responseMimeType": "application/json",
+                    "responseSchema": self._format_schema(detailed),
                 },
             }
         ).encode("utf-8")
+        model_path = quote(self.model, safe="")
         request = Request(
-            f"{self.base_url}/api/chat",
+            f"{GEMINI_BASE_URL}/{model_path}:generateContent",
             data=request_body,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+            },
             method="POST",
         )
         try:
@@ -102,29 +102,38 @@ class OllamaClassifier:
         except HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
             raise RuntimeError(
-                f"Ollama returned HTTP {error.code}: {detail or error.reason}"
+                f"Gemini API returned HTTP {error.code}: {detail or error.reason}"
             ) from error
         except (URLError, TimeoutError, OSError) as error:
             raise RuntimeError(
-                f"Could not reach Ollama at {self.base_url}. Start Ollama and "
-                f"ensure model {self.model!r} is available."
+                "Could not reach the Gemini API. Check the server's network "
+                "connection and try again."
             ) from error
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise RuntimeError("Ollama returned an invalid response.") from error
+            raise RuntimeError("Gemini API returned an invalid response.") from error
 
         try:
-            content = payload["message"]["content"]
+            parts = payload["candidates"][0]["content"]["parts"]
+            content = "".join(
+                part["text"]
+                for part in parts
+                if isinstance(part, dict)
+                and isinstance(part.get("text"), str)
+                and not part.get("thought")
+            )
             results = json.loads(content)["results"]
-        except (KeyError, TypeError, json.JSONDecodeError) as error:
-            raise RuntimeError("Ollama returned an invalid classification result.") from error
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+            raise RuntimeError(
+                "Gemini returned an invalid classification result."
+            ) from error
         if not isinstance(results, list) or len(results) != len(texts):
             actual_count = len(results) if isinstance(results, list) else "not a list"
             raise RuntimeError(
-                "Ollama returned an unexpected number of scores "
+                "Gemini returned an unexpected number of scores "
                 f"(expected {len(texts)}, got {actual_count})."
             )
         if any(not isinstance(item, dict) for item in results):
-            raise RuntimeError("Ollama returned a malformed score entry.")
+            raise RuntimeError("Gemini returned a malformed score entry.")
 
         if not detailed:
             scores = [item.get("fraud_score") for item in results]
@@ -134,24 +143,22 @@ class OllamaClassifier:
                 or not 0 <= score <= 1
                 for score in scores
             ):
-                raise RuntimeError("Ollama returned a score outside the 0-1 range.")
+                raise RuntimeError("Gemini returned a score outside the 0-1 range.")
             return [float(score) for score in scores]
 
         parsed_results = []
         for item in results:
-            scores = item.get("fraud_scores") if isinstance(item, dict) else None
+            scores = item.get("fraud_scores")
             if not isinstance(scores, list) or len(scores) != len(FRAUD_LABELS):
-                raise RuntimeError("Ollama returned an incomplete fraud score set.")
+                raise RuntimeError("Gemini returned an incomplete fraud score set.")
             if any(
                 isinstance(score, bool)
                 or not isinstance(score, (int, float))
                 or not 0 <= score <= 1
                 for score in scores
             ):
-                raise RuntimeError("Ollama returned a score outside the 0-1 range.")
-            parsed_results.append(
-                dict(zip(FRAUD_LABELS, map(float, scores)))
-            )
+                raise RuntimeError("Gemini returned a score outside the 0-1 range.")
+            parsed_results.append(dict(zip(FRAUD_LABELS, map(float, scores))))
         return parsed_results
 
     def _score_batch(self, texts):
@@ -202,7 +209,7 @@ class OllamaClassifier:
         for text in texts:
             if batch and (
                 len(batch) >= LIME_BATCH_SIZE
-                or batch_chars + len(text) > OLLAMA_LIME_MAX_BATCH_CHARS
+                or batch_chars + len(text) > GEMINI_LIME_MAX_BATCH_CHARS
             ):
                 scores.extend(self._score_fraud_batch(batch))
                 batch = []

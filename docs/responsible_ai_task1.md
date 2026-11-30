@@ -2,13 +2,13 @@
 
 ## Recommended assignment title
 
-**Human-Centred Decision Support for Marketplace Fraud: Applying the EU Trustworthy AI Framework to a Local Ollama Language Model**
+**Human-Centred Decision Support for Marketplace Fraud: Applying the EU Trustworthy AI Framework to the Gemini API**
 
 An alternative if the university requires a shorter title is:
 
 **Keeping Humans in Control of Marketplace Fraud Detection: A Responsible AI Prototype**
 
-The word *detection* should not imply that the model is a fraud detector. The system is a **decision-support prototype** that uses an Ollama-served language model prompted to generate a provisional risk signal. It does not establish that fraud occurred.
+The word *detection* should not imply that the model is a fraud detector. The system is a **decision-support prototype** that uses a Gemini API model prompted to generate a provisional risk signal. It does not establish that fraud occurred.
 
 ## 1. Human-Centred AI problem
 
@@ -64,7 +64,7 @@ The EU framework should be described through the implementation, not merely list
 |---|---|
 | Human agency and oversight | Reviewers can confirm, reject, or escalate the model output. The system never acts on a listing. |
 | Technical robustness and safety | Uncalibrated score wording, fixed input limits, error handling, asynchronous processing, and a provisional threshold. |
-| Privacy and data governance | Listing text is not written to disk and is removed as the short-lived job expires. Review records exclude listing text and participant IDs are pseudonymous. |
+| Privacy and data governance | Listing text is sent to Google through the Gemini API, is not written to disk by this app, and is removed from app memory as the short-lived job expires. Review records exclude listing text and participant IDs are pseudonymous. |
 | Transparency | The model name, candidate labels, cutoff, disclaimers, and sensitivity-explanation method are visible. |
 | Diversity, non-discrimination and fairness | Candidate outputs include different fraud patterns and legitimate listings, and the limitations explicitly warn about under-representative data. |
 | Societal and environmental well-being | The prototype identifies that false alerts can harm sellers and missed alerts can harm buyers. It provides review routes rather than automatic action. |
@@ -87,7 +87,7 @@ The supplementary framework supports the following design rules:
 
 ## 3. Bias, provenance and uncertainty
 
-The default model is `qwen2.5:3b`, served locally through Ollama. It is prompted to assign uncalibrated 0-1 match scores to a fixed set of marketplace-fraud patterns. It has not been trained or validated specifically to identify marketplace scams. Set `OLLAMA_MODEL` to use another model available to the local Ollama service.
+The default model is `gemini-2.5-flash`, accessed through the Gemini API. It is prompted to assign uncalibrated 0-1 match scores to a fixed set of marketplace-fraud patterns. It has not been trained or validated specifically to identify marketplace scams. Set `GEMINI_MODEL` to select another model available through the API and provide `GEMINI_API_KEY` as a secret environment variable. Listing text is sent to Google; review Google's current API data-handling terms and quotas before use.
 
 The following factors may introduce bias or error:
 
@@ -143,8 +143,8 @@ are in [`data/challenge_examples.csv`](../data/challenge_examples.csv), and
 the predictions and runnable evaluator are linked from the
 [challenge-set report](./challenge_examples_report.md).
 
-The checked-in evaluation uses `qwen2.5:3b` through Ollama with the app's 70%
-high-risk cutoff:
+The checked-in historical evaluation used `qwen2.5:3b` through Ollama with
+the app's 70% high-risk cutoff. These figures are not Gemini results:
 
 | Synthetic group | Cases | High-risk flags | Sent to human review |
 |---|---:|---:|---:|
@@ -175,12 +175,11 @@ These are deliberately written synthetic examples, not real marketplace
 records, randomly sampled cases, or independently verified labels. The
 results are a stress test of selected wording, not an accuracy estimate or a
 fairness audit. Scores are uncalibrated, and the 70% cutoff is provisional.
-Ollama assigns prompted scores against fraud-pattern descriptions; the app
+Gemini assigns prompted scores against fraud-pattern descriptions; the app
 uses the maximum fraud-category score over the full text and, for
 speaker-labeled dialogues, each turn. Run
-`python scripts/evaluate_challenge_examples.py` while the local Ollama service
-is running to regenerate the report and per-example results for the configured
-model.
+`python scripts/evaluate_challenge_examples.py` with `GEMINI_API_KEY` set to
+regenerate the report and per-example results for the configured model.
 
 ## 4. Human-centred solution design
 

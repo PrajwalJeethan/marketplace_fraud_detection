@@ -23,17 +23,17 @@
       <h1>Transparency and Data Use</h1>
       <dl class="transparency-facts">
         <dt>Model</dt>
-        <dd><code>{{ model_id }}</code>, a local Ollama language model prompted to score marketplace fraud patterns. It is not specifically trained or validated for marketplace fraud, and its scores are uncalibrated model judgments.</dd>
+        <dd><code>{{ model_id }}</code>, a Gemini API model prompted to score marketplace fraud patterns. It is not specifically trained or validated for marketplace fraud, and its scores are uncalibrated model judgments.</dd>
         <dt>Decision policy</dt>
         <dd>Scores at or below {{ review_lower_percent }} are labeled likely legitimate; scores above {{ review_lower_percent }} and below {{ review_upper_percent }} require human review; scores at or above {{ fraud_threshold_percent }} are flagged as potentially fraudulent.</dd>
         <dt>Explanation</dt>
-        <dd>The model supports text-omission and LIME explanations; these are approximate and its score is uncalibrated. LIME samples 12 perturbations, reuses the original score, and batches short listings into one local inference call.</dd>
+        <dd>The model supports text-omission and LIME explanations; these are approximate and its score is uncalibrated. LIME samples 12 perturbations, reuses the original score, and batches short listings into one Gemini API call.</dd>
         <dt>Data and retention</dt>
-        <dd>Listing text is held in server memory while an asynchronous job runs and is not written to disk. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
+        <dd>Listing text is sent to the Gemini API and held in server memory while an asynchronous job runs; this app does not write it to disk. Google's API data handling policies apply. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
         <dt>Human control</dt>
         <dd>The app never removes a listing. Review decisions, model metadata, and optional reviewer notes are saved locally. The listing text is not included.</dd>
         <dt>Limitations</dt>
-        <dd>The score is not a calibrated probability or accuracy measure. Buyer/seller dialogues are scored as a whole and by individual turn; the highest fraud-category match is used, which can increase false positives. Text is sent to the configured local Ollama service and this prototype has not been validated on representative marketplace data.</dd>
+        <dd>The score is not a calibrated probability or accuracy measure. Buyer/seller dialogues are scored as a whole and by individual turn; the highest fraud-category match is used, which can increase false positives. Listing text is sent to Google through the Gemini API, and this prototype has not been validated on representative marketplace data.</dd>
       </dl>
     </main>
   </body>

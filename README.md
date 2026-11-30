@@ -24,10 +24,12 @@ Install the package in a virtual environment with
 
 ## Run the text analysis app
 
-The Flask app classifies listing text using a local Ollama model. By default it
-uses `qwen2.5:3b`; set `OLLAMA_MODEL` to another locally installed Ollama model
-and `OLLAMA_BASE_URL` if the Ollama service is not at
-`http://127.0.0.1:11434`.
+The Flask app classifies listing text using the Gemini API. Set `GEMINI_API_KEY`
+in your environment (or your hosting provider's secret settings); the default
+model is `gemini-2.5-flash`, configurable with `GEMINI_MODEL`. Gemini processes
+the submitted listing text, so do not submit sensitive information. Check
+Google's current API terms and quotas before deployment; free-tier availability
+and limits may change.
 Scores are prompt-generated, uncalibrated judgments, not probabilities or
 verified findings. The default model is not trained specifically for
 marketplace fraud. For `Buyer:`/`Seller:` conversations, it scores the full
@@ -45,13 +47,13 @@ probabilities.
 
 ```bash
 python -m pip install -r requirements.txt
-ollama pull qwen2.5:3b
-python app.py
+export GEMINI_API_KEY="your-api-key"
+gunicorn app:app
 ```
 
-Install Ollama from <https://ollama.com/download> if it is not already
-installed, and ensure its service is running. Open
-<http://127.0.0.1:5000>. The JSON API is `POST /api/analyze` with a body
+Create an API key in [Google AI Studio](https://aistudio.google.com/app/apikey);
+never commit it to the repository. For local development, run `python app.py`
+instead. The JSON API is `POST /api/analyze` with a body
 such as `{"text": "Listing description..."}`. It queues analysis and returns
 a job ID; poll `GET /api/analyze/<job_id>` for the uncalibrated `fraud_score`,
 coarse label, and highest-scoring fraud-risk categories. Explanations run only when
@@ -79,8 +81,9 @@ decisions. These exports do not include listing text. Participant responses and
 review decisions are prototype evidence only; recruiting and obtaining informed
 consent remain a researcher responsibility.
 
-Listing text is processed locally, not written to disk, and held in server
-memory while its async job runs. Job records expire after 15 minutes and are
+Listing text is sent to Google through the Gemini API and is held in server
+memory while its async job runs; this app does not write it to disk. Google's
+API data handling policies apply. Job records expire after 15 minutes and are
 pruned on the next request; without another request, they may remain until the
 app restarts. Avoid entering personal information.
 
@@ -111,10 +114,11 @@ automated tests as evidence of user trust or real-world accuracy.
 
 The [challenge examples](data/challenge_examples.csv) contain 40 short,
 synthetic listings and conversations covering scams, ordinary sales,
-non-native English, and urgent but legitimate wording. Reproduce the evaluation
-with Ollama running:
+non-native English, and urgent but legitimate wording. The evaluation shown
+below is from the earlier local Ollama version:
 
-The checked-in `qwen2.5:3b` run flagged 16/30 author-labeled legitimate cases
+The checked-in historical Ollama/`qwen2.5:3b` run flagged 16/30
+author-labeled legitimate cases
 (all 10 urgent cases and 6/10 non-native-English cases) and all 10 authored
 scams. These are synthetic stress-test outcomes, not real-world accuracy
 estimates. A separate ordinary-listing smoke check also received a 0.80
@@ -124,8 +128,14 @@ fraud score; see the full [report](docs/challenge_examples_report.md).
 python scripts/evaluate_challenge_examples.py
 ```
 
-The script calls the configured local Ollama service and regenerates the
-per-example CSV and report.
+The script calls the configured Gemini API and regenerates the per-example CSV
+and report. The API key must be available as `GEMINI_API_KEY`.
+
+For a free hosting plan, configure `GEMINI_API_KEY` as a secret environment
+variable and use `gunicorn app:app` as the start command. Free plans may sleep,
+have limited runtime, or use ephemeral storage; the app's in-memory jobs and
+local SQLite review database may be lost on restart. Gemini API quotas and
+free-tier terms are separate from the hosting plan and may change.
 
 ## Get marketplace scam data
 
