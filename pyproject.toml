@@ -11,8 +11,6 @@ dependencies = [
     "Flask>=3.0,<4",
     "huggingface_hub>=0.27,<2",
     "lime>=0.2.0.1,<1",
-    "torch>=2.2",
-    "transformers>=4.44,<5",
 ]
 
 [tool.setuptools.packages.find]

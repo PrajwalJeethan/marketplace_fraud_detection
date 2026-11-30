@@ -24,36 +24,34 @@ Install the package in a virtual environment with
 
 ## Run the text analysis app
 
-The Flask app classifies a pasted listing description with the smaller Hugging
-Face zero-shot model `typeform/distilbert-base-uncased-mnli` by default, to
-reduce CPU inference time. The model is downloaded and initialized on the first
-analysis request, so that request may take longer; subsequent requests reuse the
-locally cached model. Set `HF_MODEL_ID` to use another compatible model. The
-classifier batches label comparisons and uses CUDA when available.
+The Flask app classifies listing text using a local Ollama model. By default it
+uses `qwen2.5:3b`; set `OLLAMA_MODEL` to another locally installed Ollama model
+and `OLLAMA_BASE_URL` if the Ollama service is not at
+`http://127.0.0.1:11434`.
+Scores are prompt-generated, uncalibrated judgments, not probabilities or
+verified findings. The default model is not trained specifically for
+marketplace fraud. For `Buyer:`/`Seller:` conversations, it scores the full
+conversation and each turn, then uses the highest fraud-pattern score; this
+may increase false positives.
 
-Candidate descriptions include marketplace-conversation warning signs such as
-upfront courier or insurance fees, along with legitimate-sale comparisons. The
-classifier still uses the same pretrained model and has not been validated on
-representative conversation data; added labels do not guarantee detection or
-calibrate its scores. For text with `Buyer:`/`Seller:` turns, it scores the
-whole conversation and each turn and uses the highest fraud-category match.
-This can increase false positives; the displayed category matches are fraud
-categories only and are not probabilities.
-
-The **Explain result** control offers two on-demand methods: a same-classifier
-text omission check for up to three sentence/phrase groups, and LIME, which
-fits a local surrogate to perturbed-text scores to estimate word-level
-contributions. These are approximate local explanations, not causal effects
-or hidden model reasoning; the LIME contributions are not probabilities. The
-smaller default model may produce different scores, so evaluate it on
-representative examples before drawing conclusions about accuracy.
+The **Explain result** control offers two on-demand methods: a text-omission
+check for up to three sentence/phrase groups, and LIME, which estimates
+word-level contributions from perturbed-text scores. LIME uses 12 perturbations
+and sends short listings in one compact batched request; long inputs are split
+to fit the model context. It reuses the original analysis score and keeps the
+model loaded for 10 minutes. These are approximate local explanations, not
+causal effects or hidden model reasoning; LIME contributions are not
+probabilities.
 
 ```bash
 python -m pip install -r requirements.txt
+ollama pull qwen2.5:3b
 python app.py
 ```
 
-Open <http://127.0.0.1:5000>. The JSON API is `POST /api/analyze` with a body
+Install Ollama from <https://ollama.com/download> if it is not already
+installed, and ensure its service is running. Open
+<http://127.0.0.1:5000>. The JSON API is `POST /api/analyze` with a body
 such as `{"text": "Listing description..."}`. It queues analysis and returns
 a job ID; poll `GET /api/analyze/<job_id>` for the uncalibrated `fraud_score`,
 coarse label, and highest-scoring fraud-risk categories. Explanations run only when
@@ -93,7 +91,7 @@ provisional and have not been calibrated on representative marketplace data.
 
 For Task 1, the design follows a human-centred AI approach: the model provides
 an assistive signal, while the user retains the decision. It makes the model
-name, candidate-label matches, provisional cutoff, and limitations visible.
+name, fraud-pattern matches, provisional cutoff, and limitations visible.
 This is a prototype design rationale, not a claim of formal certification.
 
 A `GET /favicon.ico` 404 in the server log is a separate browser request for a
@@ -108,6 +106,26 @@ automated decisions. For the assignment evaluation, test with 3-5 users or user
 representatives, ask whether they understand the output and feel in control,
 and record their actual feedback. Do not present model scores or this app's
 automated tests as evidence of user trust or real-world accuracy.
+
+## Synthetic challenge-set evidence
+
+The [challenge examples](data/challenge_examples.csv) contain 40 short,
+synthetic listings and conversations covering scams, ordinary sales,
+non-native English, and urgent but legitimate wording. Reproduce the evaluation
+with Ollama running:
+
+The checked-in `qwen2.5:3b` run flagged 16/30 author-labeled legitimate cases
+(all 10 urgent cases and 6/10 non-native-English cases) and all 10 authored
+scams. These are synthetic stress-test outcomes, not real-world accuracy
+estimates. A separate ordinary-listing smoke check also received a 0.80
+fraud score; see the full [report](docs/challenge_examples_report.md).
+
+```bash
+python scripts/evaluate_challenge_examples.py
+```
+
+The script calls the configured local Ollama service and regenerates the
+per-example CSV and report.
 
 ## Get marketplace scam data
 

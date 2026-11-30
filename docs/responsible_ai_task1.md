@@ -2,13 +2,13 @@
 
 ## Recommended assignment title
 
-**Human-Centred Decision Support for Marketplace Fraud: Applying the EU Trustworthy AI Framework to an Uncalibrated Zero-Shot Language Model**
+**Human-Centred Decision Support for Marketplace Fraud: Applying the EU Trustworthy AI Framework to a Local Ollama Language Model**
 
 An alternative if the university requires a shorter title is:
 
 **Keeping Humans in Control of Marketplace Fraud Detection: A Responsible AI Prototype**
 
-The word *detection* should not imply that the external model is a fraud detector. The system is a **decision-support prototype** that uses an MNLI-based zero-shot classifier to generate a provisional risk signal. It does not establish that fraud occurred.
+The word *detection* should not imply that the model is a fraud detector. The system is a **decision-support prototype** that uses an Ollama-served language model prompted to generate a provisional risk signal. It does not establish that fraud occurred.
 
 ## 1. Human-Centred AI problem
 
@@ -35,7 +35,7 @@ The prototype is primarily concerned with fairness, robustness, transparency, pr
 
 **Fairness and bias.** The model may associate ordinary language, regional dialect, technical language, or low-quality descriptions with fraud. Legitimate listings may use urgent wording, unconventional spelling, abbreviations, or non-native English. Conversely, a sophisticated scam may use calm, conventional language. The model is not trained on a representative marketplace dataset, so a correct-looking label would be misleading.
 
-**Robustness.** Zero-shot classification is sensitive to candidate labels, wording, and context. Removing or adding a sentence can change the score. The model could also fail against paraphrased scams or adversarial text. The prototype should therefore present the score as an uncalibrated sensitivity signal, not as a validated probability or fraud finding.
+**Robustness.** Prompt-based language-model scoring is sensitive to wording, context, prompt interpretation, and model version. Removing or adding a sentence can change the score. The model could also fail against paraphrased scams or adversarial text. The prototype should therefore present the score as an uncalibrated model judgment, not as a validated probability or fraud finding.
 
 **Transparency.** It is important to state which model is being used, how the cutoff works, and what the explanation means. The omission-based explanation does not reveal hidden model reasoning. It repeats the same model with selected text omitted and estimates the text's effect on the resulting score.
 
@@ -87,15 +87,15 @@ The supplementary framework supports the following design rules:
 
 ## 3. Bias, provenance and uncertainty
 
-The external model is `typeform/distilbert-base-uncased-mnli`, a general-purpose natural-language-inference model.[7] It is used in a zero-shot setting, so it compares text with candidate labels. It has not been trained specifically to identify marketplace scams.
+The default model is `qwen2.5:3b`, served locally through Ollama. It is prompted to assign uncalibrated 0-1 match scores to a fixed set of marketplace-fraud patterns. It has not been trained or validated specifically to identify marketplace scams. Set `OLLAMA_MODEL` to use another model available to the local Ollama service.
 
 The following factors may introduce bias or error:
 
 ### Training and domain mismatch
 
 - The model was not trained on a representative set of marketplace fraud and legitimate listings.
-- The MNLI task may not transfer reliably to the required fraud categories.
-- Candidate-label wording can influence comparisons.
+- The model may not follow the scoring rubric consistently or transfer reliably to marketplace fraud.
+- Prompt wording and model version can influence scores.
 - Fraud changes over time, while the model's training distribution is unknown and static.
 
 ### Data representation bias
@@ -132,6 +132,55 @@ The following factors may introduce bias or error:
 - Perform accessibility and low-literacy user testing.
 - Add authentication and role-based permissions before human decisions are used in a real organisation.
 - Conduct regular fairness, drift, and adversarial-text monitoring.
+
+### Synthetic challenge-set evidence
+
+To turn the presentation's "source of challenges" into a concrete model check,
+the repository now includes 40 short, synthetic listings and buyer-seller
+conversations: 10 scams, 10 ordinary sales, 10 legitimate examples written in
+non-native English, and 10 urgent but legitimate examples. The labeled inputs
+are in [`data/challenge_examples.csv`](../data/challenge_examples.csv), and
+the predictions and runnable evaluator are linked from the
+[challenge-set report](./challenge_examples_report.md).
+
+The checked-in evaluation uses `qwen2.5:3b` through Ollama with the app's 70%
+high-risk cutoff:
+
+| Synthetic group | Cases | High-risk flags | Sent to human review |
+|---|---:|---:|---:|
+| Scam | 10 | 10 | 0 |
+| Ordinary sale | 10 | 0 | 0 |
+| Non-native English, legitimate | 10 | 6 | 0 |
+| Urgent but legitimate | 10 | 10 | 0 |
+
+Across the 30 author-labeled legitimate examples, 16 were high-risk false
+positives (53.3%); 14 were labeled likely legitimate and none went to human
+review. All 10 authored scam examples were flagged, with no misses in this
+small set. Only 10 of the 26 high-risk flags were labeled scams (38.5%
+precision). The urgent-but-legitimate examples were all flagged, as were 6 of
+10 non-native-English examples; none of the ordinary-sale examples were
+flagged. This demonstrates that the wording challenge remains for the current
+model, especially for urgent legitimate text, but it does not establish a
+population-level language bias or a real-world 53.3% false-positive rate.
+In a separate live smoke check outside the set, an ordinary used-desk listing
+("Used desk, good condition. Pickup today. Pay after inspection.") received a
+0.80 fraud score, showing another false positive; this example is not part of
+the aggregate counts.
+
+The previous zero-shot model flagged 24 of the same 30 author-labeled
+legitimate examples. This is a descriptive comparison of two uncalibrated
+models on a small synthetic set, not a formal head-to-head benchmark.
+
+These are deliberately written synthetic examples, not real marketplace
+records, randomly sampled cases, or independently verified labels. The
+results are a stress test of selected wording, not an accuracy estimate or a
+fairness audit. Scores are uncalibrated, and the 70% cutoff is provisional.
+Ollama assigns prompted scores against fraud-pattern descriptions; the app
+uses the maximum fraud-category score over the full text and, for
+speaker-labeled dialogues, each turn. Run
+`python scripts/evaluate_challenge_examples.py` while the local Ollama service
+is running to regenerate the report and per-example results for the configured
+model.
 
 ## 4. Human-centred solution design
 
@@ -200,12 +249,12 @@ A five-minute presentation can use this structure:
 
 1. **Introduction:** full name, student ID, subject of study.
 2. **Problem:** explain marketplace fraud and show one advance-payment and one payment-verification example.
-3. **Source of challenges:** data, domain mismatch, misleading scores, adversarial wording, and human overreliance.
+3. **Source of challenges:** show the 40-example synthetic test and its measured 24/30 legitimate high-risk false positives, 6/30 human-review escalations, 10/10 scam flags, and explicit limits.
 4. **Framework:** introduce the EU Trustworthy AI framework and Shneiderman's human-centred layer.
 5. **Demonstration:** analyse an ordinary and suspicious listing.
 6. **Explainability and control:** show the omission explanation and human decisions.
 7. **Evaluation:** present actual 3-5 participant results and participant comments.
-8. **Limitations and next steps:** state that the model is not fraud-trained and describe required real-world validation.
+8. **Limitations and next steps:** state that the model is not fraud-trained, that these synthetic results do not establish marketplace accuracy, and describe required real-world validation.
 
 ## References
 
@@ -220,5 +269,3 @@ A five-minute presentation can use this structure:
 [5] European Commission, *Ethics Guidelines for Trustworthy AI*, 2019. https://digital-strategy.ec.europa.eu/en/library/ethics-guidelines-trustworthy-ai
 
 [6] B. Shneiderman, "Human-Centered AI," *Oxford University Press*, 2022.
-
-[7] Hugging Face model card, `typeform/distilbert-base-uncased-mnli`. https://huggingface.co/typeform/distilbert-base-uncased-mnli

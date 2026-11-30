@@ -9,9 +9,11 @@ from ..config import (
     FRAUD_THRESHOLD,
     HUMAN_REVIEW_LOWER_THRESHOLD,
     HUMAN_REVIEW_UPPER_THRESHOLD,
+    LIME_NUM_SAMPLES,
     MAX_EXPLANATION_SEGMENTS,
     MODEL_ID,
 )
+from .ollama_classifier import OllamaClassifier
 
 
 logger = logging.getLogger(__name__)
@@ -19,14 +21,7 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def get_classifier():
-    from transformers import pipeline
-    import torch
-
-    return pipeline(
-        "zero-shot-classification",
-        model=MODEL_ID,
-        device=0 if torch.cuda.is_available() else -1,
-    )
+    return OllamaClassifier()
 
 
 def get_fraud_score(result):
@@ -99,30 +94,66 @@ def classify_texts(texts, classifier):
         input_groups.append([text, *turns] if turns else [text])
         classifier_inputs.extend(input_groups[-1])
 
-    results = classifier(
-        classifier_inputs,
-        candidate_labels=CANDIDATE_LABELS,
-        hypothesis_template="This marketplace conversation contains {}.",
-        multi_label=True,
-        batch_size=CLASSIFIER_BATCH_SIZE,
-        truncation=True,
-    )
-    if isinstance(results, dict):
-        results = [results]
+    if hasattr(classifier, "score_texts"):
+        results = classifier.score_texts(classifier_inputs)
+    else:
+        results = classifier(
+            classifier_inputs,
+            candidate_labels=CANDIDATE_LABELS,
+            hypothesis_template="This marketplace conversation contains {}.",
+            multi_label=True,
+            batch_size=CLASSIFIER_BATCH_SIZE,
+            truncation=True,
+        )
+        if isinstance(results, dict):
+            results = [results]
+        results = [
+            dict(zip(result["labels"], result["scores"]))
+            for result in results
+        ]
     if len(results) != len(classifier_inputs):
         raise RuntimeError("The classifier returned an unexpected number of results.")
 
     grouped_scores = []
     result_offset = 0
     for group in input_groups:
-        scores_by_label = {}
-        for result in results[result_offset:result_offset + len(group)]:
-            for label, score in zip(result["labels"], result["scores"]):
-                scores_by_label[label] = max(
-                    scores_by_label.get(label, 0.0),
-                    float(score),
-                )
+        scores_by_label = {
+            label: max(
+                float(result.get(label, 0.0))
+                for result in results[result_offset:result_offset + len(group)]
+            )
+            for label in FRAUD_LABELS
+        }
         grouped_scores.append(scores_by_label)
+        result_offset += len(group)
+    return grouped_scores
+
+
+def classify_fraud_scores(texts, classifier):
+    if not hasattr(classifier, "score_fraud_texts"):
+        return [
+            max(scores.values())
+            for scores in classify_texts(texts, classifier)
+        ]
+
+    input_groups = []
+    classifier_inputs = []
+    for text in texts:
+        turns = split_speaker_turns(text)
+        group = [text, *turns] if turns else [text]
+        input_groups.append(group)
+        classifier_inputs.extend(group)
+
+    results = classifier.score_fraud_texts(classifier_inputs)
+    if len(results) != len(classifier_inputs):
+        raise RuntimeError("The classifier returned an unexpected number of scores.")
+
+    grouped_scores = []
+    result_offset = 0
+    for group in input_groups:
+        grouped_scores.append(
+            max(float(score) for score in results[result_offset:result_offset + len(group)])
+        )
         result_offset += len(group)
     return grouped_scores
 
@@ -161,8 +192,8 @@ def analyze_listing(text, classifier=None):
         "model": MODEL_ID,
         "disclaimer": (
             "This uncalibrated score is not a probability or verified fraud "
-            "finding. The model compares the conversation with fraud and "
-            "legitimate-sale descriptions. For buyer/seller dialogues, it also "
+            "finding. Ollama's language model estimates matches to fraud "
+            "patterns. For buyer/seller dialogues, it also "
             "scores individual turns; the result uses the highest match across "
             "the conversation and its turns, which may increase false positives. "
             "The explanation compares the same classifier's score "
@@ -310,13 +341,21 @@ def explain_with_lime(text, original_score, classifier=None):
         from lime.lime_text import LimeTextExplainer
 
         def score_texts(texts):
-            risk_scores = [
-                max(
-                    scores.get(category, 0.0)
-                    for category in FRAUD_LABELS
-                )
-                for scores in classify_texts(texts, classifier)
-            ]
+            risk_scores = [None] * len(texts)
+            uncached_indices = []
+            uncached_texts = []
+            for index, perturbed_text in enumerate(texts):
+                if perturbed_text == text:
+                    risk_scores[index] = original_score
+                else:
+                    uncached_indices.append(index)
+                    uncached_texts.append(perturbed_text)
+
+            for index, score in zip(
+                uncached_indices,
+                classify_fraud_scores(uncached_texts, classifier),
+            ):
+                risk_scores[index] = score
             return np.asarray(
                 [[1.0 - score, score] for score in risk_scores]
             )
@@ -328,8 +367,8 @@ def explain_with_lime(text, original_score, classifier=None):
         explanation = explainer.explain_instance(
             text,
             score_texts,
-            num_features=10,
-            num_samples=250,
+            num_features=5,
+            num_samples=LIME_NUM_SAMPLES,
         )
         features = []
         for feature, contribution in explanation.as_list(label=1):

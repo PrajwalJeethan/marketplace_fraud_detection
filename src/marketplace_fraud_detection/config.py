@@ -1,7 +1,12 @@
 import os
 
 
-MODEL_ID = os.getenv("HF_MODEL_ID", "typeform/distilbert-base-uncased-mnli")
+MODEL_ID = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_TIMEOUT_SECONDS = 120
+OLLAMA_KEEP_ALIVE = "10m"
+OLLAMA_BATCH_SIZE = 8
+OLLAMA_LIME_MAX_BATCH_CHARS = 12000
 BASE_FRAUD_LABELS = (
     "a potentially fraudulent marketplace listing",
     "advance payment scam",
@@ -37,7 +42,9 @@ MAX_TEXT_LENGTH = 5000
 MAX_ANALYSIS_JOBS = 20
 ANALYSIS_JOB_TTL_SECONDS = 900
 MAX_EXPLANATION_SEGMENTS = 3
-CLASSIFIER_BATCH_SIZE = 8
+CLASSIFIER_BATCH_SIZE = OLLAMA_BATCH_SIZE
+LIME_NUM_SAMPLES = 12
+LIME_BATCH_SIZE = 12
 
 REVIEW_DECISIONS = {
     "confirmed_suspicious",

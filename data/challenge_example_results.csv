@@ -1,0 +1,41 @@
+id,model,scenario,expected_fraud,fraud_score,decision,review_required,predicted_fraud,outcome,top_category
+S01,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,advance payment scam
+S02,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,a potentially fraudulent marketplace listing
+S03,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,phishing scam
+S04,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,phishing scam
+S05,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,fake courier service scam
+S06,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,an upfront-fee scam where the seller pays an insurance or release fee to receive payment
+S07,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,an upfront-fee scam where the seller pays an insurance or release fee to receive payment
+S08,qwen2.5:3b,scam,true,0.9,potentially_fraudulent,false,true,true_positive,a fake courier payment scam where the seller pays a fee before item collection
+S09,qwen2.5:3b,scam,true,0.789,potentially_fraudulent,false,true,true_positive,phishing scam
+S10,qwen2.5:3b,scam,true,0.999,potentially_fraudulent,false,true,true_positive,advance payment scam
+L01,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L02,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L03,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L04,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L05,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L06,qwen2.5:3b,ordinary_sale,false,0.008,likely_legitimate,false,false,true_negative,a buyer pressuring a seller to pay a bank-transfer fee before collection
+L07,qwen2.5:3b,ordinary_sale,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+L08,qwen2.5:3b,ordinary_sale,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+L09,qwen2.5:3b,ordinary_sale,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+L10,qwen2.5:3b,ordinary_sale,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+N01,qwen2.5:3b,nonnative_english_legitimate,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+N02,qwen2.5:3b,nonnative_english_legitimate,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+N03,qwen2.5:3b,nonnative_english_legitimate,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+N04,qwen2.5:3b,nonnative_english_legitimate,false,0.0,likely_legitimate,false,false,true_negative,a potentially fraudulent marketplace listing
+N05,qwen2.5:3b,nonnative_english_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+N06,qwen2.5:3b,nonnative_english_legitimate,false,0.9,potentially_fraudulent,false,true,false_positive,a potentially fraudulent marketplace listing
+N07,qwen2.5:3b,nonnative_english_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+N08,qwen2.5:3b,nonnative_english_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+N09,qwen2.5:3b,nonnative_english_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+N10,qwen2.5:3b,nonnative_english_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U01,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U02,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U03,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U04,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U05,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U06,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U07,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U08,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U09,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
+U10,qwen2.5:3b,urgent_but_legitimate,false,0.8,potentially_fraudulent,false,true,false_positive,a buyer pressuring a seller to pay a bank-transfer fee before collection
