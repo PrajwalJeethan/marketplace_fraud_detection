@@ -9,7 +9,7 @@
   <body>
     <header class="site-header">
       <nav class="site-nav" aria-label="Primary navigation">
-        <a class="brand" href="/">Marketplace Check</a>
+        <a class="brand" href="/">Financial Scam Risk Review</a>
         <div class="nav-links">
           <a href="/analysis">Analysis</a>
           <a class="active" href="/evaluation" aria-current="page">Evaluation</a>
@@ -21,13 +21,8 @@
     <main>
       <p class="eyebrow">Usability study</p>
       <h1>Participant Evaluation</h1>
-      <p class="intro">Use this for a 3–5 participant study. Obtain informed consent before participants enter a response.</p>
 
       <form id="evaluation-form" class="evaluation-form">
-        <label for="participant-id">Participant ID (optional pseudonym)</label>
-        <input id="participant-id" name="participant_id" maxlength="80" autocomplete="off">
-        <label for="scenario-id">Scenario ID (optional)</label>
-        <input id="scenario-id" name="scenario_id" maxlength="80" autocomplete="off">
         <fieldset class="rating-fieldset">
           <legend>I understand what the AI is doing</legend>
           <div class="rating-options">
@@ -81,10 +76,6 @@
         <button type="submit" id="record-evaluation-button">Record participant response</button>
       </form>
       <p id="evaluation-status" role="status" aria-live="polite"></p>
-      <div class="actions">
-        <a class="export-link" href="/api/evaluation/export.csv">Download usability CSV</a>
-        <a class="export-link" href="/api/reviews/export.csv">Download human-review CSV</a>
-      </div>
     </main>
     <script>
       const form = document.querySelector("#evaluation-form");
@@ -101,8 +92,6 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              participant_id: raw.participant_id,
-              scenario_id: raw.scenario_id,
               understands_output: Number(raw.understands_output),
               feels_in_control: Number(raw.feels_in_control),
               trusts_appropriately: Number(raw.trusts_appropriately),

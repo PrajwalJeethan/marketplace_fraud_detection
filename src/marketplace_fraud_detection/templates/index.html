@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Marketplace Listing Check</title>
+    <title>Financial Scam Risk Review</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   </head>
   <body>
     <header class="site-header">
       <nav class="site-nav" aria-label="Primary navigation">
-        <a class="brand" href="/">Marketplace Check</a>
+        <a class="brand" href="/">Financial Scam Risk Review</a>
         <div class="nav-links">
           <a class="active" href="/analysis" aria-current="page">Analysis</a>
           <a href="/evaluation">Evaluation</a>
@@ -20,23 +20,23 @@
     </header>
     <main>
       <p class="eyebrow">Human-reviewed risk signal</p>
-      <h1>Marketplace Listing Check</h1>
-      <p class="intro">Review a listing for possible warning signs. The tool supports your judgement; it does not make decisions about listings.</p>
+      <h1>Financial Scam Risk Review</h1>
+      <p class="intro">Review an email, message, marketplace listing, or other text for possible financial-scam warning signs. The tool supports your judgement; it does not make decisions for you.</p>
       <p class="model-name">Model: <code>{{ model_id }}</code></p>
-      <p class="privacy-note">Listing text is processed locally and not written to disk; it is held in server memory while the analysis job runs. Human review decisions are saved in a local database; this demo has no reviewer authentication. Avoid entering personal information. <a href="/transparency">Transparency and data use</a></p>
+      <p class="privacy-note">Text is sent to the configured Ollama endpoint and held in this app's server memory while analysis runs; this app does not write raw text to disk. A remote Ollama server receives the text. Human review decisions are saved in a local database; this demo has no reviewer authentication. Avoid entering personal information. <a href="/transparency">Transparency and data use</a></p>
       <form id="listing-form">
-        <label for="listing-text">Listing text</label>
+        <label for="listing-text">Message or financial text</label>
         <textarea id="listing-text" name="text" maxlength="5000" required
-          placeholder="Paste the listing description here..." rows="8"></textarea>
+          placeholder="Paste an email, chat, marketplace listing, or other text here..." rows="8"></textarea>
         <div class="form-meta">
           <span id="character-count">0 / 5000 characters</span>
           <button type="button" class="text-button" id="clear-button">Clear</button>
         </div>
         <div class="actions">
-          <button type="submit" id="analyze-button">Analyze listing</button>
+          <button type="submit" id="analyze-button">Analyze text</button>
         </div>
       </form>
-      <div class="sample-listings" aria-label="Sample listings">
+      <div class="sample-listings" aria-label="Sample messages">
         <span>Try a sample:</span>
         <button type="button" class="text-button" data-sample="scam">Suspicious payment request</button>
         <button type="button" class="text-button" data-sample="legitimate">Ordinary sale</button>
@@ -45,34 +45,28 @@
       <section id="result" aria-live="polite" hidden>
         <p class="result-kicker">Model assessment</p>
         <h2 id="result-label"></h2>
-        <p class="score-line">Uncalibrated fraud-risk score: <strong id="fraud-score"></strong></p>
-        <p id="threshold-note" class="explanation-note"></p>
         <div class="actions">
-          <label for="explanation-method">Explanation method</label>
-          <select id="explanation-method">
-            <option value="omission">Text omission (excerpt-level)</option>
-            <option value="lime">LIME (word-level approximation)</option>
-          </select>
           <button type="button" id="explain-button" disabled>Explain result</button>
         </div>
         <section id="explanation-panel" aria-live="polite" hidden>
-          <h3>What influenced this result?</h3>
-          <p class="explanation-note">Text omission compares scores after removing excerpts. LIME fits a local surrogate to scores from perturbed text. Both are approximate local explanations, not causal effects or hidden model reasoning.</p>
+          <h3>LLM-generated post-hoc explanation</h3>
+          <p class="explanation-note">This generated account may be wrong and is not a faithful record of internal reasoning. Review the original text before making a decision.</p>
           <p id="explanation-status" class="explanation-note" role="status" aria-live="polite"></p>
           <p id="explanation-summary" class="explanation-note"></p>
-          <h4>Text that raised the fraud-risk score</h4>
-          <ol id="risk-raising-features" class="explanation-feature-list"></ol>
-          <h4>Text that lowered the fraud-risk score</h4>
-          <ol id="risk-lowering-features" class="explanation-feature-list"></ol>
+          <section id="llm-evidence-section" hidden>
+            <h4>Input phrases cited by the model</h4>
+            <ol id="llm-evidence-list" class="explanation-feature-list"></ol>
+          </section>
         </section>
-        <h3>Highest-scoring fraud-risk matches</h3>
-        <p class="explanation-note">These are similarity matches, not evidence that a scam occurred.</p>
+        <h3>Risk patterns indicated by the model</h3>
+        <p class="explanation-note">These are model-identified patterns, not evidence that a scam occurred.</p>
+        <p id="no-fraud-patterns" class="explanation-note" hidden>No specific risk pattern was identified. This does not mean the message is safe.</p>
         <ol id="ranked-categories"></ol>
         <p class="model-name">Model: <span id="model-name"></span></p>
         <p id="disclaimer"></p>
         <section class="human-review" aria-labelledby="human-review-title">
           <h3 id="human-review-title">Human review decision</h3>
-          <p>Review the listing and explanation, then record your final decision. This does not trigger an action on the marketplace.</p>
+          <p>Review the original message and explanation, then record your final decision. This does not trigger an action on the source service.</p>
           <p id="review-record-status" class="explanation-note" role="status" aria-live="polite">Awaiting a human decision.</p>
           <form id="human-review-form">
             <label for="review-decision">Decision</label>
@@ -88,10 +82,10 @@
               placeholder="Briefly note what evidence informed your decision."></textarea>
             <button type="submit" id="record-review-button">Record human decision</button>
           </form>
-          <p class="feedback-note">The database stores the decision and model metadata, not the listing text. Do not enter personal data in reviewer IDs or rationale.</p>
+          <p class="feedback-note">The database stores the decision and model metadata, not the submitted text. Do not enter personal data in reviewer IDs or rationale.</p>
         </section>
         <div class="feedback" id="feedback">
-          <p>Did this result help you review the listing?</p>
+          <p>Did this result help you review the message?</p>
           <div class="actions">
             <button type="button" class="secondary-button" data-feedback="helpful">Yes</button>
             <button type="button" class="secondary-button" data-feedback="not-helpful">No</button>
@@ -108,7 +102,6 @@
       const listingText = document.querySelector("#listing-text");
       const analyzeButton = document.querySelector("#analyze-button");
       const explainButton = document.querySelector("#explain-button");
-      const explanationMethod = document.querySelector("#explanation-method");
       const explanationPanel = document.querySelector("#explanation-panel");
       const humanReviewForm = document.querySelector("#human-review-form");
       const recordReviewButton = document.querySelector("#record-review-button");
@@ -116,10 +109,16 @@
       const characterCount = document.querySelector("#character-count");
       const feedbackStatus = document.querySelector("#feedback-status");
       let currentJobId = null;
-      let dataThreshold = 0.5;
 
       const samples = {
-        scam: "PS5 LISTING: This is an advance payment scam. Pay a GBP 50 deposit by bank transfer now using my courier payment link, then send your bank verification code. I will deliver the console after payment.",
+        scam: `Dear Taxpayer,
+After the last annual calculations of your fiscal activity, we have determined that you are eligible to receive a tax refund of $3,847.00.
+
+Please submit the tax refund request and allow us 3-5 business days to process it.
+
+Click here to claim your refund.
+
+Internal Revenue Service`,
         legitimate: "Used bicycle in good condition. Collection near the town centre. View it before buying; payment on collection."
       };
 
@@ -233,13 +232,12 @@
         explanationPanel.hidden = false;
         const explanationStatus = document.querySelector("#explanation-status");
         const explanationSummary = document.querySelector("#explanation-summary");
-        const riskRaisingFeatures = document.querySelector("#risk-raising-features");
-        const riskLoweringFeatures = document.querySelector("#risk-lowering-features");
-        const method = explanationMethod.value;
-        explanationStatus.textContent = "Starting model explanation...";
+        const llmEvidenceSection = document.querySelector("#llm-evidence-section");
+        const llmEvidenceList = document.querySelector("#llm-evidence-list");
+        explanationStatus.textContent = "Starting the LLM post-hoc explanation...";
         explanationSummary.textContent = "";
-        riskRaisingFeatures.replaceChildren();
-        riskLoweringFeatures.replaceChildren();
+        llmEvidenceList.replaceChildren();
+        llmEvidenceSection.hidden = true;
 
         try {
           const startResponse = await fetch(
@@ -247,7 +245,7 @@
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ method })
+              body: JSON.stringify({ method: "llm" })
             }
           );
           const started = await readJsonResponse(startResponse);
@@ -258,12 +256,11 @@
           const timeoutAt = Date.now() + 300000;
           let explanation = null;
           while (Date.now() < timeoutAt) {
-            explanationStatus.textContent = method === "lime"
-              ? "LIME is estimating local word contributions from perturbed text..."
-              : "Checking how short excerpts affect the same model's score...";
+            explanationStatus.textContent =
+              "Asking the model for a brief, evidence-cited post-hoc explanation...";
             await new Promise((resolve) => setTimeout(resolve, 750));
             const pollResponse = await fetch(
-              `/api/analyze/${encodeURIComponent(currentJobId)}/explain?method=${encodeURIComponent(method)}`
+              `/api/analyze/${encodeURIComponent(currentJobId)}/explain?method=llm`
             );
             const pollData = await readJsonResponse(pollResponse);
             if (pollResponse.status === 202 && pollData.status === "processing") continue;
@@ -281,48 +278,14 @@
 
           explanationStatus.textContent = explanation.method;
           explanationSummary.textContent = explanation.summary || explanation.message ||
-            `Original fraud-risk score: ${(explanation.fraud_score * 100).toFixed(1)}%.`;
-          const raised = [];
-          const lowered = [];
-          explanation.features.forEach((feature) => {
+            `Assessment: ${explanation.assessment || "uncertain"}.`;
+          const evidenceItems = (explanation.evidence || []).map((evidence) => {
             const item = document.createElement("li");
-            if (method === "lime") {
-              item.textContent = feature.contribution > 0
-                ? `LIME associates "${feature.text}" with a locally higher fraud-risk score (estimated contribution: +${(feature.contribution * 100).toFixed(1)} score points).`
-                : `LIME associates "${feature.text}" with a locally lower fraud-risk score (estimated contribution: ${(feature.contribution * 100).toFixed(1)} score points).`;
-              (feature.contribution > 0 ? raised : lowered).push(item);
-              return;
-            }
-            const categoryEffect = document.createElement("p");
-            const originalScore = explanation.fraud_score;
-            const omittedScore = feature.score_without_text;
-            if (feature.contribution > 0) {
-              item.textContent = `"${feature.text}" raised the score: removing it lowered the score from ${(originalScore * 100).toFixed(1)}% to ${(omittedScore * 100).toFixed(1)}%.`;
-              raised.push(item);
-            } else if (feature.contribution < 0) {
-              item.textContent = `"${feature.text}" lowered the score: removing it raised the score from ${(originalScore * 100).toFixed(1)}% to ${(omittedScore * 100).toFixed(1)}%.`;
-              lowered.push(item);
-            } else {
-              item.textContent = `Removing "${feature.text}" did not change the score.`;
-              lowered.push(item);
-            }
-            if (feature.flag_without_text !== (originalScore >= dataThreshold)) {
-              item.textContent += feature.flag_without_text
-                ? " Without this excerpt, the model would flag the listing."
-                : " Without this excerpt, the model would not flag the listing.";
-            }
-            if (feature.review_required_without_text !== explanation.review_required) {
-              item.textContent += feature.review_required_without_text
-                ? " Without this excerpt, the score would require human review."
-                : " Without this excerpt, the score would not require human review.";
-            }
-            categoryEffect.className = "feature-category-effect";
-            const categoryDirection = feature.category_contribution >= 0 ? "raised" : "lowered";
-            categoryEffect.textContent = `Most affected category: ${feature.category} (${categoryDirection} by ${(Math.abs(feature.category_contribution) * 100).toFixed(1)} percentage points).`;
-            item.append(categoryEffect);
+            item.textContent = `"${evidence.quote}" — ${evidence.reason}`;
+            return item;
           });
-          riskRaisingFeatures.replaceChildren(...raised);
-          riskLoweringFeatures.replaceChildren(...lowered);
+          llmEvidenceList.replaceChildren(...evidenceItems);
+          llmEvidenceSection.hidden = false;
         } catch (error) {
           explanationStatus.textContent = error.message;
         } finally {
@@ -339,7 +302,6 @@
         humanReviewForm.reset();
         reviewRecordStatus.textContent = "Awaiting a human decision.";
         currentJobId = null;
-        dataThreshold = 0.5;
         result.hidden = true;
         try {
           const queueResponse = await fetch("/api/analyze", {
@@ -356,7 +318,7 @@
           const timeoutAt = Date.now() + 300000;
           let data = null;
           while (Date.now() < timeoutAt) {
-            status.textContent = "The model is processing the listing. The first analysis may take longer.";
+            status.textContent = "The model is processing the text.";
             await new Promise((resolve) => setTimeout(resolve, 1000));
             const pollResponse = await fetch(`/api/analyze/${encodeURIComponent(queued.job_id)}`);
             const pollData = await readJsonResponse(pollResponse);
@@ -369,26 +331,26 @@
           }
           if (!data) throw new Error("Analysis timed out. Check the Flask server log and try again.");
 
+          const assessmentLabels = {
+            no_clear_signals: "No clear warning signs identified",
+            uncertain: "Uncertain — human review recommended",
+            potential_warning_signs: "Potential warning signs identified"
+          };
           document.querySelector("#result-label").textContent =
-            data.label === "human_review_required"
-              ? "Human review required"
-              : data.label === "potentially_fraudulent"
-                ? "Potential warning signs"
-                : "No strong warning signs detected";
+            assessmentLabels[data.assessment] || "Unclear assessment";
           currentJobId = queued.job_id;
-          dataThreshold = data.threshold;
           document.querySelector("#model-name").textContent = data.model;
           document.querySelector("#disclaimer").textContent = data.disclaimer;
           explanationPanel.hidden = true;
           explainButton.disabled = false;
-          document.querySelector("#fraud-score").textContent =
-            `${(data.fraud_score * 100).toFixed(1)}%`;
-          document.querySelector("#threshold-note").textContent =
-            `Scores above ${(data.human_review_thresholds.lower_exclusive * 100).toFixed(0)}% and below ${(data.human_review_thresholds.upper_exclusive * 100).toFixed(0)}% require human review. Warning label cutoff: ${(data.threshold * 100).toFixed(0)}% (provisional).`;
           const categories = document.querySelector("#ranked-categories");
-          categories.replaceChildren(...data.ranked_categories.map((category) => {
+          const riskPatterns = data.risk_patterns || [];
+          categories.hidden = riskPatterns.length === 0;
+          document.querySelector("#no-fraud-patterns").hidden =
+            riskPatterns.length > 0;
+          categories.replaceChildren(...riskPatterns.map((pattern) => {
             const item = document.createElement("li");
-            item.textContent = `${category.label} (${(category.score * 100).toFixed(1)}%)`;
+            item.textContent = pattern;
             return item;
           }));
           feedbackStatus.textContent = "";

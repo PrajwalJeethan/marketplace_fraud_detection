@@ -12,12 +12,6 @@ from ..services import job_manager, model_service
 
 api = Blueprint("api", __name__)
 
-EXPLANATION_SERVICES = {
-    "omission": "explain_with_classifier",
-    "lime": "explain_with_lime",
-}
-
-
 def marketplace_service(name):
     registry = current_app.extensions.get("marketplace", {})
     if name in registry:
@@ -26,8 +20,7 @@ def marketplace_service(name):
         "create_analysis_job": job_manager.create_analysis_job,
         "get_analysis_job": job_manager.get_analysis_job,
         "analyze_listing": model_service.analyze_listing,
-        "explain_with_classifier": model_service.explain_with_classifier,
-        "explain_with_lime": model_service.explain_with_lime,
+        "explain_with_llm": model_service.explain_with_llm,
         "analysis_executor": job_manager.analysis_executor,
         "record_human_review": lambda *args: review_repository.record_human_review(
             current_app.config["REVIEW_DB_PATH"], *args
@@ -87,9 +80,6 @@ def index():
         "index.html",
         model_id=config.MODEL_ID,
         input_limit=config.MAX_TEXT_LENGTH,
-        review_lower_percent=f"{config.HUMAN_REVIEW_LOWER_THRESHOLD:.0%}",
-        review_upper_percent=f"{config.HUMAN_REVIEW_UPPER_THRESHOLD:.0%}",
-        fraud_threshold_percent=f"{config.FRAUD_THRESHOLD:.0%}",
         job_retention_minutes=config.ANALYSIS_JOB_TTL_SECONDS // 60,
     )
 
@@ -100,9 +90,6 @@ def analysis_page():
         "index.html",
         model_id=config.MODEL_ID,
         input_limit=config.MAX_TEXT_LENGTH,
-        review_lower_percent=f"{config.HUMAN_REVIEW_LOWER_THRESHOLD:.0%}",
-        review_upper_percent=f"{config.HUMAN_REVIEW_UPPER_THRESHOLD:.0%}",
-        fraud_threshold_percent=f"{config.FRAUD_THRESHOLD:.0%}",
         job_retention_minutes=config.ANALYSIS_JOB_TTL_SECONDS // 60,
     )
 
@@ -123,9 +110,6 @@ def transparency_page():
         "transparency.html",
         model_id=config.MODEL_ID,
         input_limit=config.MAX_TEXT_LENGTH,
-        review_lower_percent=f"{config.HUMAN_REVIEW_LOWER_THRESHOLD:.0%}",
-        review_upper_percent=f"{config.HUMAN_REVIEW_UPPER_THRESHOLD:.0%}",
-        fraud_threshold_percent=f"{config.FRAUD_THRESHOLD:.0%}",
         job_retention_minutes=config.ANALYSIS_JOB_TTL_SECONDS // 60,
     )
 
@@ -176,9 +160,9 @@ def api_start_explanation(job_id):
         payload = {}
     if not isinstance(payload, dict):
         return jsonify(error="Send a JSON object with an explanation method."), 400
-    method = payload.get("method", "omission")
-    if not isinstance(method, str) or method not in EXPLANATION_SERVICES:
-        return jsonify(error="Choose a valid explanation method."), 400
+    method = payload.get("method", "llm")
+    if method != "llm":
+        return jsonify(error="Only the LLM post-hoc explanation is supported."), 400
 
     job = marketplace_service("get_analysis_job")(job_id)
     if job is None:
@@ -186,43 +170,29 @@ def api_start_explanation(job_id):
     if not job["analysis_future"].done():
         return jsonify(error="Wait for the classification result first."), 409
 
-    explanation_futures = job.setdefault("explanation_futures", {})
-    if method == "omission" and job.get("explanation_future") is not None:
-        explanation_futures.setdefault(method, job["explanation_future"])
-    if method not in explanation_futures:
+    if job["explanation_future"] is None:
         analysis = job["analysis_future"].result()
-        explain = marketplace_service(EXPLANATION_SERVICES[method])
-        if method == "omission":
-            future = marketplace_service("analysis_executor").submit(
-                explain,
-                job["text"],
-                analysis["fraud_score"],
-                analysis["fraud_category_scores"],
-            )
-        else:
-            future = marketplace_service("analysis_executor").submit(
-                explain,
-                job["text"],
-                analysis["fraud_score"],
-            )
-        explanation_futures[method] = future
-        if method == "omission":
-            job["explanation_future"] = future
+        job["explanation_future"] = marketplace_service(
+            "analysis_executor"
+        ).submit(
+            marketplace_service("explain_with_llm"),
+            job["text"],
+            analysis["assessment"],
+            analysis["risk_patterns"],
+        )
     return jsonify(status="processing"), 202
 
 
 @api.get("/api/analyze/<job_id>/explain")
 def api_explanation_status(job_id):
-    method = request.args.get("method", "omission")
-    if method not in EXPLANATION_SERVICES:
-        return jsonify(error="Choose a valid explanation method."), 400
+    method = request.args.get("method", "llm")
+    if method != "llm":
+        return jsonify(error="Only the LLM post-hoc explanation is supported."), 400
 
     job = marketplace_service("get_analysis_job")(job_id)
     if job is None:
         return jsonify(error="Analysis job was not found or has expired."), 404
-    future = job.get("explanation_futures", {}).get(method)
-    if future is None and method == "omission":
-        future = job.get("explanation_future")
+    future = job["explanation_future"]
     if future is None:
         return jsonify(error="Explanation has not been requested."), 409
     if not future.done():
@@ -273,8 +243,7 @@ def api_record_review(job_id):
         status="recorded",
         review_id=review_id,
         decision=decision,
-        model_label=analysis["label"],
-        fraud_score=analysis["fraud_score"],
+        assessment=analysis["assessment"],
     ), 201
 
 
@@ -390,25 +359,11 @@ def api_export_evaluation():
 def api_export_reviews():
     connection = marketplace_service("connect_review_db")()
     try:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS human_reviews (
-                review_id TEXT PRIMARY KEY,
-                analysis_job_id TEXT NOT NULL,
-                model_id TEXT NOT NULL,
-                model_label TEXT NOT NULL,
-                fraud_score REAL NOT NULL,
-                review_decision TEXT NOT NULL,
-                reviewer_id TEXT,
-                rationale TEXT,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
+        review_repository.ensure_human_review_table(connection)
         records = connection.execute(
             """
             SELECT review_id, analysis_job_id, model_id, model_label,
-                   fraud_score, review_decision, reviewer_id, rationale, created_at
+                   review_decision, reviewer_id, rationale, created_at
             FROM human_reviews
             ORDER BY created_at
             """
@@ -418,8 +373,7 @@ def api_export_reviews():
 
     columns = [
         "review_id", "analysis_job_id", "model_id", "model_label",
-        "fraud_score", "review_decision", "reviewer_id", "rationale",
-        "created_at",
+        "review_decision", "reviewer_id", "rationale", "created_at",
     ]
     return csv_response(
         "hcai-human-review-decisions.csv",

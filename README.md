@@ -24,24 +24,34 @@ Install the package in a virtual environment with
 
 ## Run the text analysis app
 
-The Flask app classifies listing text using a local Ollama model. By default it
-uses `qwen2.5:3b`; set `OLLAMA_MODEL` to another locally installed Ollama model
-and `OLLAMA_BASE_URL` if the Ollama service is not at
-`http://127.0.0.1:11434`.
-Scores are prompt-generated, uncalibrated judgments, not probabilities or
-verified findings. The default model is not trained specifically for
-marketplace fraud. For `Buyer:`/`Seller:` conversations, it scores the full
-conversation and each turn, then uses the highest fraud-pattern score; this
-may increase false positives.
+The Flask app screens text from emails, SMS/WhatsApp messages, chats,
+marketplace listings, invoices, and other financial communications using the
+configured Ollama model. It prompts for common financial-fraud signals such as
+tax-refund impersonation, phishing, fake payments, investment scams, and
+marketplace courier scams. This broader, prompt-based scope does not mean the
+model can detect every fraud. By default it uses `qwen2.5:3b`; set
+`OLLAMA_MODEL` to another locally installed Ollama model and `OLLAMA_BASE_URL`
+if the Ollama service is not at
+`http://127.0.0.1:11434`. For an Ollama server behind an Nginx bearer-token
+proxy, set `OLLAMA_BASE_URL` to the proxy origin (for example,
+`https://ollama.example.com`) and `OLLAMA_API_KEY` to the token. The app adds
+`Authorization: Bearer <token>` to its server-to-server Ollama requests. Keep
+the token in the application server's environment or secret manager; do not put
+it in browser code or commit it to the repository. Use HTTPS between the app
+and Nginx.
+Qualitative assessments are prompt-generated, unvalidated judgments, not
+verified findings. The default model is not specifically trained or validated
+as a financial-fraud detector. The app now returns a qualitative assessment:
+no clear signals, uncertain (human review recommended), or potential warning
+signs. For `Buyer:`/`Seller:` conversations, it assesses the full conversation
+and each turn, then shows the most cautionary assessment and supported patterns;
+this may increase false positives.
 
-The **Explain result** control offers two on-demand methods: a text-omission
-check for up to three sentence/phrase groups, and LIME, which estimates
-word-level contributions from perturbed-text scores. LIME uses 12 perturbations
-and sends short listings in one compact batched request; long inputs are split
-to fit the model context. It reuses the original analysis score and keeps the
-model loaded for 10 minutes. These are approximate local explanations, not
-causal effects or hidden model reasoning; LIME contributions are not
-probabilities.
+The **Explain result** control requests one on-demand, LLM-generated post-hoc
+explanation: a short summary and up to three verbatim quotes from the submitted
+text with brief reasons. The explanation is not a faithful record of internal
+reasoning and may be wrong, even when its quotes are copied from the input.
+Review the original message before making a decision.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -49,21 +59,34 @@ ollama pull qwen2.5:3b
 python app.py
 ```
 
+For example, in PowerShell, configure a remote Nginx-proxied Ollama endpoint
+before starting the app:
+
+```powershell
+$env:OLLAMA_BASE_URL = "https://ollama.example.com"
+$env:OLLAMA_API_KEY = "your-bearer-token"
+$env:OLLAMA_MODEL = "qwen2.5:3b"
+python app.py
+```
+
+`OLLAMA_BASE_URL` is the proxy base URL, not the `/api/chat` endpoint; the app
+appends `/api/chat` itself.
+
 Install Ollama from <https://ollama.com/download> if it is not already
 installed, and ensure its service is running. Open
 <http://127.0.0.1:5000>. The JSON API is `POST /api/analyze` with a body
-such as `{"text": "Listing description..."}`. It queues analysis and returns
-a job ID; poll `GET /api/analyze/<job_id>` for the uncalibrated `fraud_score`,
-coarse label, and highest-scoring fraud-risk categories. Explanations run only when
+such as `{"text": "Paste an email, message, or listing..."}`. It queues
+analysis and returns
+a job ID; poll `GET /api/analyze/<job_id>` for the qualitative `assessment`
+and any identified `risk_patterns`. Explanations run only when
 requested. `POST /api/analyze/<job_id>/explain` accepts
-`{"method": "omission"}` (the backward-compatible default) or
-`{"method": "lime"}`; poll the same endpoint with `?method=...` for results.
+`{"method": "llm"}`; poll the same endpoint with `?method=llm` for results.
 
 The prototype keeps the human in control: it offers a risk signal only and
-does not take action on a listing. Reviewers can record a decision to confirm
-the warning, mark the listing legitimate, or escalate it. Review metadata
-(model, score, outcome, timestamp, and optional reviewer ID/rationale) is saved
-in `instance/review_decisions.sqlite3`; raw listing text is not included. Set
+does not take action on a message, account, or listing. Reviewers can record a
+decision to confirm the warning, mark the message legitimate, or escalate it. Review metadata
+(model assessment, outcome, timestamp, and optional reviewer ID/rationale) is saved
+in `instance/review_decisions.sqlite3`; submitted text is not included. Set
 `REVIEW_DB_PATH` to choose another local database path. The demo has no login or
 reviewer authentication, so do not use it for real cases or sensitive
 identifiers. Review records do not automatically retrain the model. The
@@ -75,36 +98,40 @@ for understanding, perceived control, appropriate trust, and feedback ease.
 Use pseudonymous participant IDs rather than names. `GET /api/evaluation/summary`
 returns aggregate results, while `GET /api/evaluation/export.csv` downloads the
 study responses and `GET /api/reviews/export.csv` downloads recorded human
-decisions. These exports do not include listing text. Participant responses and
+decisions. These exports do not include submitted text. Participant responses and
 review decisions are prototype evidence only; recruiting and obtaining informed
 consent remain a researcher responsibility.
 
-Listing text is processed locally, not written to disk, and held in server
-memory while its async job runs. Job records expire after 15 minutes and are
-pruned on the next request; without another request, they may remain until the
-app restarts. Avoid entering personal information.
+Submitted text is sent to the configured Ollama endpoint, held in this app's
+server memory while its async job runs, and not written to disk by this app.
+When the Ollama endpoint is remote, that server receives the text. Job records
+expire after 15 minutes and are pruned on the next request; without another
+request, they may remain until the app restarts. Avoid entering personal information.
 
-Scores strictly above 30% and below 70% are labeled `human_review_required`;
-scores at or above 70% are `potentially_fraudulent`. Scores at or below 30% are
-`likely_legitimate`. These thresholds are
-provisional and have not been calibrated on representative marketplace data.
+The qualitative assessment is a model judgment, not a probability or confirmed
+finding. `uncertain` indicates that human review is recommended;
+`potential_warning_signs` identifies patterns for closer inspection. The
+reviewer makes the final decision.
 
 For Task 1, the design follows a human-centred AI approach: the model provides
 an assistive signal, while the user retains the decision. It makes the model
-name, fraud-pattern matches, provisional cutoff, and limitations visible.
+name, qualitative assessment, risk patterns, and limitations visible.
 This is a prototype design rationale, not a claim of formal certification.
 
 A `GET /favicon.ico` 404 in the server log is a separate browser request for a
 site icon; it does not indicate that the analysis API failed. The analysis
 endpoint accepts `POST` requests, not `GET` requests.
 
-This general-purpose model is not trained specifically on marketplace fraud.
-Its score is not a calibrated probability or a measure of accuracy, and it can
-make mistakes. Treat results as a first-pass signal, not proof; evaluate and
-fine-tune on representative, labeled marketplace listings before relying on
-automated decisions. For the assignment evaluation, test with 3-5 users or user
+This general-purpose model is not trained specifically for financial-fraud
+detection. Its assessment is not validated evidence of fraud or safety, and it
+can make mistakes. Treat results as a first-pass signal, not proof;
+evaluate on representative, labeled examples across channels and scam types
+before relying on automated decisions. The included challenge set only tests
+synthetic marketplace listings and conversations; it does not validate tax,
+banking, investment, or other non-marketplace scam detection. For the assignment
+evaluation, test with 3-5 users or user
 representatives, ask whether they understand the output and feel in control,
-and record their actual feedback. Do not present model scores or this app's
+and record their actual feedback. Do not present model labels or this app's
 automated tests as evidence of user trust or real-world accuracy.
 
 ## Synthetic challenge-set evidence
@@ -114,17 +141,16 @@ synthetic listings and conversations covering scams, ordinary sales,
 non-native English, and urgent but legitimate wording. Reproduce the evaluation
 with Ollama running:
 
-The checked-in `qwen2.5:3b` run flagged 16/30 author-labeled legitimate cases
-(all 10 urgent cases and 6/10 non-native-English cases) and all 10 authored
-scams. These are synthetic stress-test outcomes, not real-world accuracy
-estimates. A separate ordinary-listing smoke check also received a 0.80
-fraud score; see the full [report](docs/challenge_examples_report.md).
+The checked-in report and per-example CSV are from the previous numeric-score
+version and do not describe the current qualitative assessment. No fresh
+qualitative run has been recorded yet; see the [report](docs/challenge_examples_report.md)
+and rerun the evaluator to produce current results.
 
 ```bash
 python scripts/evaluate_challenge_examples.py
 ```
 
-The script calls the configured local Ollama service and regenerates the
+The script calls the configured Ollama service and regenerates the
 per-example CSV and report.
 
 ## Get marketplace scam data

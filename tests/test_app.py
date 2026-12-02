@@ -3,9 +3,10 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import Future
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app as marketplace_app
+from marketplace_fraud_detection.repositories import review_repository
 
 
 class ImmediateExecutor:
@@ -16,6 +17,14 @@ class ImmediateExecutor:
         except Exception as error:
             future.set_exception(error)
         return future
+
+
+def classifier_with(assessment, risk_patterns=()):
+    classifier = Mock()
+    classifier.score_texts.return_value = [
+        {"assessment": assessment, "risk_patterns": list(risk_patterns)}
+    ]
+    return classifier
 
 
 class MarketplaceAppTests(unittest.TestCase):
@@ -51,15 +60,22 @@ class MarketplaceAppTests(unittest.TestCase):
         response = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Marketplace Listing Check", response.data)
-        self.assertIn(b"not written to disk", response.data)
+        self.assertIn(b"Financial Scam Risk Review", response.data)
+        self.assertIn(b"does not write raw text to disk", response.data)
         self.assertIn(b"data-feedback", response.data)
         self.assertIn(b"Explain result", response.data)
-        self.assertIn(b"LIME (word-level approximation)", response.data)
-        self.assertIn(b"Human review required", response.data)
+        self.assertNotIn(b"Scores above", response.data)
+        self.assertNotIn(b"Warning label cutoff", response.data)
+        self.assertNotIn(b"first analysis may take longer", response.data)
+        self.assertIn(b"LLM-generated post-hoc explanation", response.data)
+        self.assertNotIn(b"LIME", response.data)
+        self.assertNotIn(b"Text omission", response.data)
+        self.assertIn(b"human review recommended", response.data)
+        self.assertNotIn(b"fraud-risk score", response.data)
+        self.assertNotIn(b"score:", response.data)
         self.assertIn(b"Transparency and data use", response.data)
         self.assertIn(marketplace_app.MODEL_ID.encode(), response.data)
-        self.assertIn(b"held in server memory", response.data)
+        self.assertIn(b"held in this app's server memory", response.data)
         self.assertIn(b"Human review decision", response.data)
         self.assertIn(b"Record human decision", response.data)
         self.assertNotIn(b"SHAP", response.data)
@@ -69,6 +85,14 @@ class MarketplaceAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data.count(b'type="radio"'), 20)
+        self.assertNotIn(
+            b"Obtain informed consent before participants enter a response.",
+            response.data,
+        )
+        self.assertNotIn(b"Participant ID", response.data)
+        self.assertNotIn(b"Scenario ID", response.data)
+        self.assertNotIn(b"Download usability CSV", response.data)
+        self.assertNotIn(b"Download human-review CSV", response.data)
         for field in (
             b"understands_output",
             b"feels_in_control",
@@ -78,48 +102,41 @@ class MarketplaceAppTests(unittest.TestCase):
             self.assertEqual(response.data.count(b'name="' + field + b'"'), 5)
         self.assertNotIn(b'type="number"', response.data)
 
-    def test_explanation_segmenter_does_not_cache_listing_text(self):
-        self.assertFalse(hasattr(marketplace_app.split_explanation_segments, "cache_info"))
-
-    def test_analysis_returns_suspicious_label_and_score(self):
-        mock_classifier = lambda *args, **kwargs: {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.82, 0.74, 0.12, 0.08, 0.19, 0.15, 0.23],
-        }
+    def test_analysis_returns_qualitative_assessment_and_patterns(self):
+        mock_classifier = classifier_with(
+            "potential_warning_signs",
+            (
+                "a potentially fraudulent financial message, email, chat, or online listing",
+                "advance payment scam",
+            ),
+        )
         with patch.object(marketplace_app, "get_classifier", return_value=mock_classifier):
             response = self.analyze("Pay outside the platform; urgent cash only.")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["label"], "potentially_fraudulent")
-        self.assertEqual(response.json["fraud_score"], 0.82)
-        self.assertEqual(response.json["threshold"], marketplace_app.FRAUD_THRESHOLD)
-        self.assertEqual(
-            response.json["fraud_category_scores"]["advance payment scam"], 0.74
-        )
-        self.assertIn("same classifier", response.json["disclaimer"])
+        self.assertEqual(response.json["assessment"], "potential_warning_signs")
+        self.assertEqual(response.json["risk_patterns"], [
+            "a potentially fraudulent financial message, email, chat, or online listing",
+            "advance payment scam",
+        ])
+        self.assertIn("not a verified fraud finding", response.json["disclaimer"])
+        self.assertNotIn("buyer/seller", response.json["disclaimer"])
         self.assertNotIn("explanation", response.json)
         self.assertNotIn("model_influence", response.json)
-        self.assertEqual(len(response.json["ranked_categories"]), 3)
-        self.assertEqual(
-            response.json["ranked_categories"][0]["label"],
-            marketplace_app.CANDIDATE_LABELS[0],
-        )
-        self.assertNotIn("confidence", response.json)
+        self.assertNotIn("fraud_score", response.json)
+        self.assertNotIn("threshold", response.json)
 
     def test_analysis_returns_legitimate_label(self):
-        mock_classifier = lambda *args, **kwargs: {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.12, 0.08, 0.05, 0.11, 0.09, 0.81, 0.78],
-        }
+        mock_classifier = classifier_with("no_clear_signals")
         with patch.object(marketplace_app, "get_classifier", return_value=mock_classifier):
             response = self.analyze("Collection only, payment on pickup.")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["label"], "likely_legitimate")
-        self.assertEqual(response.json["fraud_score"], 0.12)
+        self.assertEqual(response.json["assessment"], "no_clear_signals")
+        self.assertEqual(response.json["risk_patterns"], [])
         self.assertNotIn("explanation", response.json)
 
-    def test_analysis_scores_speaker_turns_and_uses_highest_fraud_match(self):
+    def test_analysis_assesses_speaker_turns_and_uses_most_cautionary_result(self):
         conversation = (
             "Buyer: Hi, is the laptop available?\n"
             "Seller: Yes.\n"
@@ -128,19 +145,24 @@ class MarketplaceAppTests(unittest.TestCase):
         fee_label = marketplace_app.FRAUD_LABELS[-1]
         classifier_inputs = []
 
-        def mock_classifier(texts, candidate_labels, **kwargs):
+        def score_texts(texts):
             classifier_inputs.extend(texts)
             results = []
             for text in texts:
-                scores = {label: 0.05 for label in candidate_labels}
                 if "refundable insurance fee" in text:
-                    scores[fee_label] = 0.96
-                results.append({
-                    "labels": candidate_labels,
-                    "scores": [scores[label] for label in candidate_labels],
-                })
+                    results.append({
+                        "assessment": "potential_warning_signs",
+                        "risk_patterns": [fee_label],
+                    })
+                else:
+                    results.append({
+                        "assessment": "no_clear_signals",
+                        "risk_patterns": [],
+                    })
             return results
 
+        mock_classifier = Mock()
+        mock_classifier.score_texts.side_effect = score_texts
         result = marketplace_app.analyze_listing(conversation, mock_classifier)
 
         self.assertIn(conversation, classifier_inputs)
@@ -148,62 +170,51 @@ class MarketplaceAppTests(unittest.TestCase):
             "Buyer: Please pay a refundable insurance fee by bank transfer.",
             classifier_inputs,
         )
-        self.assertEqual(result["fraud_score"], 0.96)
-        self.assertEqual(result["label"], "potentially_fraudulent")
-        self.assertTrue(result["flagged"])
-        self.assertIn("highest match", result["disclaimer"])
-        self.assertTrue(
-            all(
-                category["label"] in marketplace_app.FRAUD_LABELS
-                for category in result["ranked_categories"]
-            )
-        )
+        self.assertEqual(result["assessment"], "potential_warning_signs")
+        self.assertEqual(result["risk_patterns"], [fee_label])
 
-    def test_human_review_band_is_exclusive_at_30_and_70_percent(self):
+    def test_assessments_have_no_numeric_threshold_policy(self):
         cases = (
-            (0.30, "likely_legitimate", False),
-            (0.31, "human_review_required", True),
-            (0.50, "human_review_required", True),
-            (0.69, "human_review_required", True),
-            (0.70, "potentially_fraudulent", False),
-            (0.71, "potentially_fraudulent", False),
+            ("no_clear_signals", "no_clear_signals"),
+            ("uncertain", "uncertain"),
+            ("potential_warning_signs", "potential_warning_signs"),
         )
-        for score, expected_label, expected_review in cases:
-            with self.subTest(score=score):
-                mock_classifier = lambda *args, **kwargs: {
-                    "labels": marketplace_app.CANDIDATE_LABELS,
-                    "scores": [score, 0.1, 0.1, 0.1, 0.1, 0.9, 0.8],
-                }
+        for assessment, expected in cases:
+            with self.subTest(assessment=assessment):
+                mock_classifier = classifier_with(
+                    assessment,
+                    ["advance payment scam"]
+                    if assessment == "potential_warning_signs"
+                    else [],
+                )
                 with patch.object(
                     marketplace_app, "get_classifier", return_value=mock_classifier
                 ):
                     response = self.analyze("A marketplace listing description.")
 
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json["threshold"], 0.7)
-                self.assertEqual(response.json["label"], expected_label)
-                self.assertEqual(response.json["review_required"], expected_review)
+                self.assertEqual(response.json["assessment"], expected)
+                self.assertNotIn("fraud_score", response.json)
+                self.assertNotIn("threshold", response.json)
 
     def test_model_explanation_runs_only_after_explain_is_requested(self):
-        mock_classifier = lambda *args, **kwargs: {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.82, 0.74, 0.12, 0.08, 0.19, 0.15, 0.23],
-        }
+        mock_classifier = classifier_with(
+            "potential_warning_signs", ["advance payment scam"]
+        )
         explanation = {
             "available": True,
-            "method": "Same-model text omission check",
-            "fraud_score": 0.82,
-            "features": [{"text": "Pay a deposit.", "contribution": 0.5}],
+            "method": "LLM-generated post-hoc explanation",
+            "assessment": "potential_warning_signs",
+            "summary": "The text asks for an upfront deposit.",
+            "evidence": [
+                {"quote": "Pay a deposit", "reason": "It requests payment in advance."}
+            ],
         }
         listing = "Pay a deposit. Collection only."
-        category_scores = dict(zip(
-            marketplace_app.FRAUD_LABELS,
-            [0.82, 0.74, 0.12, 0.08, 0.19, 0.0, 0.0, 0.0],
-        ))
 
         with (
             patch.object(marketplace_app, "get_classifier", return_value=mock_classifier),
-            patch.object(marketplace_app, "explain_with_classifier", return_value=explanation) as explain,
+            patch.object(marketplace_app, "explain_with_llm", return_value=explanation) as explain,
         ):
             queued = self.client.post("/api/analyze", json={"text": listing})
             result = self.client.get(f"/api/analyze/{queued.json['job_id']}")
@@ -212,7 +223,10 @@ class MarketplaceAppTests(unittest.TestCase):
             self.assertNotIn("explanation", result.json)
             explain.assert_not_called()
 
-            started = self.client.post(f"/api/analyze/{queued.json['job_id']}/explain")
+            started = self.client.post(
+                f"/api/analyze/{queued.json['job_id']}/explain",
+                json={"method": "llm"},
+            )
             explanation_response = self.client.get(
                 f"/api/analyze/{queued.json['job_id']}/explain"
             )
@@ -220,74 +234,25 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(started.status_code, 202)
         self.assertEqual(explanation_response.status_code, 200)
         self.assertEqual(explanation_response.json["explanation"], explanation)
-        explain.assert_called_once_with(listing, 0.82, category_scores)
-
-    def test_lime_explanation_can_be_requested_alongside_omission_check(self):
-        classifier_result = {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.82, 0.74, 0.12, 0.08, 0.19, 0.15, 0.23],
-        }
-        omission_result = {"method": "omission"}
-        lime_result = {"method": "lime"}
-        listing = "Pay a deposit. Collection only."
-
-        with (
-            patch.object(
-                marketplace_app,
-                "get_classifier",
-                return_value=lambda *a, **k: classifier_result,
-            ),
-            patch.object(
-                marketplace_app, "explain_with_classifier", return_value=omission_result
-            ) as explain_omission,
-            patch.object(
-                marketplace_app, "explain_with_lime", return_value=lime_result
-            ) as explain_lime,
-        ):
-            queued = self.client.post("/api/analyze", json={"text": listing})
-            job_id = queued.json["job_id"]
-            self.client.get(f"/api/analyze/{job_id}")
-            self.client.post(
-                f"/api/analyze/{job_id}/explain",
-                json={"method": "lime"},
-            )
-            lime_response = self.client.get(
-                f"/api/analyze/{job_id}/explain?method=lime"
-            )
-            self.client.post(f"/api/analyze/{job_id}/explain")
-            omission_response = self.client.get(
-                f"/api/analyze/{job_id}/explain"
-            )
-
-        self.assertEqual(lime_response.status_code, 200)
-        self.assertEqual(lime_response.json["explanation"], lime_result)
-        self.assertEqual(omission_response.status_code, 200)
-        self.assertEqual(omission_response.json["explanation"], omission_result)
-        explain_lime.assert_called_once_with(listing, 0.82)
-        explain_omission.assert_called_once_with(
+        explain.assert_called_once_with(
             listing,
-            0.82,
-            dict(zip(
-                marketplace_app.FRAUD_LABELS,
-                [0.82, 0.74, 0.12, 0.08, 0.19, 0.0, 0.0, 0.0],
-            )),
+            "potential_warning_signs",
+            ["advance payment scam"],
         )
 
     def test_invalid_explanation_method_is_rejected(self):
-        response = self.client.post(
-            "/api/analyze/not-a-job/explain",
-            json={"method": "unknown"},
-        )
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("error", response.json)
+        for method in ("unknown", "omission", "lime"):
+            with self.subTest(method=method):
+                response = self.client.post(
+                    "/api/analyze/not-a-job/explain",
+                    json={"method": method},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("error", response.json)
 
     def test_human_review_persists_decision_without_listing_text(self):
         listing = "Private listing text is not part of the review record."
-        mock_classifier = lambda *args, **kwargs: {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.55, 0.2, 0.1, 0.1, 0.1, 0.15, 0.1],
-        }
+        mock_classifier = classifier_with("uncertain")
         with patch.object(marketplace_app, "get_classifier", return_value=mock_classifier):
             queued = self.client.post("/api/analyze", json={"text": listing})
             analysis_response = self.client.get(
@@ -305,16 +270,19 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(analysis_response.status_code, 200)
         self.assertEqual(review_response.status_code, 201)
         self.assertEqual(review_response.json["status"], "recorded")
-        self.assertEqual(review_response.json["model_label"], "human_review_required")
+        self.assertEqual(review_response.json["assessment"], "uncertain")
+        self.assertNotIn("fraud_score", review_response.json)
         with sqlite3.connect(marketplace_app.REVIEW_DB_PATH) as connection:
-            columns = {
-                row[1]
-                for row in connection.execute("PRAGMA table_info(human_reviews)")
-            }
+            schema = connection.execute("PRAGMA table_info(human_reviews)").fetchall()
+            columns = {row[1] for row in schema}
+            score_column = next(row for row in schema if row[1] == "fraud_score")
             record = connection.execute(
-                "SELECT review_decision, reviewer_id, rationale FROM human_reviews"
+                "SELECT review_decision, reviewer_id, rationale, fraud_score "
+                "FROM human_reviews"
             ).fetchone()
 
+        self.assertIn("fraud_score", columns)
+        self.assertEqual(score_column[3], 0)
         self.assertNotIn("listing_text", columns)
         self.assertNotIn("text", columns)
         self.assertEqual(
@@ -323,8 +291,52 @@ class MarketplaceAppTests(unittest.TestCase):
                 "marked_legitimate",
                 "reviewer-01",
                 "Manual review found no suspicious payment request.",
+                None,
             ),
         )
+
+    def test_existing_required_score_is_migrated_without_losing_review(self):
+        connection = review_repository.connect_review_db(marketplace_app.REVIEW_DB_PATH)
+        try:
+            connection.execute(
+                """
+                CREATE TABLE human_reviews (
+                    review_id TEXT PRIMARY KEY,
+                    analysis_job_id TEXT NOT NULL,
+                    model_id TEXT NOT NULL,
+                    model_label TEXT NOT NULL,
+                    fraud_score REAL NOT NULL,
+                    review_decision TEXT NOT NULL,
+                    reviewer_id TEXT,
+                    rationale TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO human_reviews (
+                    review_id, analysis_job_id, model_id, model_label, fraud_score,
+                    review_decision, reviewer_id, rationale
+                ) VALUES ('old', 'job', 'model', 'old-label', 0.72,
+                          'confirmed_suspicious', NULL, NULL)
+                """
+            )
+            connection.commit()
+
+            review_repository.ensure_human_review_table(connection)
+            schema = connection.execute(
+                "PRAGMA table_info(human_reviews)"
+            ).fetchall()
+            record = connection.execute(
+                "SELECT review_id, fraud_score FROM human_reviews"
+            ).fetchone()
+        finally:
+            connection.close()
+
+        score_column = next(row for row in schema if row["name"] == "fraud_score")
+        self.assertEqual(score_column["notnull"], 0)
+        self.assertEqual(tuple(record), ("old", 0.72))
 
     def test_invalid_human_review_decision_is_rejected(self):
         response = self.client.post(
@@ -335,66 +347,70 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("error", response.json)
 
-    def test_text_omission_identifies_score_raising_excerpt(self):
-        def mock_classifier(texts, **kwargs):
-            if isinstance(texts, str):
-                texts = [texts]
-            results = []
-            for text in texts:
-                score = 0.9 if "pay a deposit" in text.lower() else 0.2
-                results.append({
-                    "labels": marketplace_app.CANDIDATE_LABELS,
-                    "scores": [score, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2],
-                })
-            return results
+    def test_llm_post_hoc_explanation_keeps_quoted_evidence(self):
+        classifier = Mock()
+        classifier.generate_explanation.return_value = {
+            "summary": "The text asks for an upfront deposit.",
+            "evidence": [
+                {
+                    "quote": "Pay a deposit",
+                    "reason": "It requests payment before delivery.",
+                }
+            ],
+        }
 
-        explanation = marketplace_app.explain_with_classifier(
-            "Pay a deposit. Collection only.",
-            0.9,
-            dict(zip(marketplace_app.FRAUD_LABELS, [0.9, 0.1, 0.1, 0.1, 0.1])),
-            mock_classifier,
+        explanation = marketplace_app.explain_with_llm(
+            "Pay a deposit.",
+            "uncertain",
+            ["advance payment scam"],
+            classifier,
         )
 
         self.assertTrue(explanation["available"])
-        self.assertEqual(explanation["features"][0]["text"], "Pay a deposit.")
-        self.assertEqual(explanation["features"][0]["score_without_text"], 0.2)
-        self.assertEqual(explanation["features"][0]["contribution"], 0.7)
-        self.assertFalse(explanation["features"][0]["flag_without_text"])
-        self.assertIn("The classifier flagged this listing", explanation["summary"])
-        self.assertIn('"Pay a deposit."', explanation["summary"])
-
-    def test_lime_explains_local_risk_score_contributions(self):
-        def mock_classifier(texts, **kwargs):
-            return [
-                {
-                    "labels": marketplace_app.CANDIDATE_LABELS,
-                    "scores": [
-                        0.9 if "deposit" in text.lower() else 0.2,
-                        0.1,
-                        0.1,
-                        0.1,
-                        0.1,
-                        0.2,
-                        0.2,
-                    ],
-                }
-                for text in texts
-            ]
-
-        explanation = marketplace_app.explain_with_lime(
-            "Pay a deposit. Collection only.",
-            0.9,
-            mock_classifier,
+        self.assertEqual(explanation["method"], "LLM-generated post-hoc explanation")
+        self.assertEqual(explanation["evidence"][0]["quote"], "Pay a deposit")
+        classifier.generate_explanation.assert_called_once_with(
+            "Pay a deposit.",
+            "uncertain",
+            ["advance payment scam"],
         )
 
-        self.assertTrue(explanation["available"], explanation.get("message"))
-        self.assertEqual(explanation["method"], "LIME local surrogate")
-        deposit = next(
-            feature for feature in explanation["features"]
-            if feature["text"] == "deposit"
-        )
-        self.assertGreater(deposit["contribution"], 0)
-        self.assertIn("not a calibrated probability", explanation["summary"])
+    def test_review_csv_export_omits_legacy_numeric_score(self):
+        connection = review_repository.connect_review_db(marketplace_app.REVIEW_DB_PATH)
+        try:
+            connection.execute(
+                """
+                CREATE TABLE human_reviews (
+                    review_id TEXT PRIMARY KEY,
+                    analysis_job_id TEXT NOT NULL,
+                    model_id TEXT NOT NULL,
+                    model_label TEXT NOT NULL,
+                    fraud_score REAL NOT NULL,
+                    review_decision TEXT NOT NULL,
+                    reviewer_id TEXT,
+                    rationale TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO human_reviews (
+                    review_id, analysis_job_id, model_id, model_label, fraud_score,
+                    review_decision
+                ) VALUES ('old', 'job', 'model', 'old-label', 0.72,
+                          'confirmed_suspicious')
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        response = self.client.get("/api/reviews/export.csv")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b"fraud_score", response.data)
+        self.assertIn(b"old-label", response.data)
 
     def test_analysis_status_is_processing_while_job_runs(self):
         pending_future = Future()
@@ -421,10 +437,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_usefulness_feedback_is_persisted(self):
-        mock_classifier = lambda *args, **kwargs: {
-            "labels": marketplace_app.CANDIDATE_LABELS,
-            "scores": [0.55, 0.2, 0.1, 0.1, 0.1, 0.15, 0.1],
-        }
+        mock_classifier = classifier_with("uncertain")
         with patch.object(marketplace_app, "get_classifier", return_value=mock_classifier):
             queued = self.client.post("/api/analyze", json={"text": "A listing."})
             job_id = queued.json["job_id"]

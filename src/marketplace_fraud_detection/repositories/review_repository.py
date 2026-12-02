@@ -41,21 +41,61 @@ def create_evaluation_tables(connection):
 
 
 def ensure_human_review_table(connection):
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS human_reviews (
-            review_id TEXT PRIMARY KEY,
-            analysis_job_id TEXT NOT NULL,
-            model_id TEXT NOT NULL,
-            model_label TEXT NOT NULL,
-            fraud_score REAL NOT NULL,
-            review_decision TEXT NOT NULL,
-            reviewer_id TEXT,
-            rationale TEXT,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    with connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS human_reviews (
+                review_id TEXT PRIMARY KEY,
+                analysis_job_id TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                model_label TEXT NOT NULL,
+                fraud_score REAL,
+                review_decision TEXT NOT NULL,
+                reviewer_id TEXT,
+                rationale TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
         )
-        """
-    )
+
+        columns = connection.execute("PRAGMA table_info(human_reviews)").fetchall()
+        score_column = next(
+            (column for column in columns if column["name"] == "fraud_score"),
+            None,
+        )
+        if score_column is not None and score_column["notnull"]:
+            connection.execute(
+                """
+                CREATE TABLE human_reviews_migrating (
+                    review_id TEXT PRIMARY KEY,
+                    analysis_job_id TEXT NOT NULL,
+                    model_id TEXT NOT NULL,
+                    model_label TEXT NOT NULL,
+                    fraud_score REAL,
+                    review_decision TEXT NOT NULL,
+                    reviewer_id TEXT,
+                    rationale TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO human_reviews_migrating (
+                    review_id, analysis_job_id, model_id, model_label, fraud_score,
+                    review_decision, reviewer_id, rationale, created_at
+                )
+                SELECT review_id, analysis_job_id, model_id, model_label, fraud_score,
+                       review_decision, reviewer_id, rationale, created_at
+                FROM human_reviews
+                """
+            )
+            connection.execute("DROP TABLE human_reviews")
+            connection.execute(
+                "ALTER TABLE human_reviews_migrating RENAME TO human_reviews"
+            )
+
+
 def record_human_review(database_path, job_id, analysis, decision, reviewer_id, rationale):
     review_id = uuid4().hex
     connection = connect_review_db(database_path)
@@ -65,16 +105,15 @@ def record_human_review(database_path, job_id, analysis, decision, reviewer_id, 
             connection.execute(
                 """
                 INSERT INTO human_reviews (
-                    review_id, analysis_job_id, model_id, model_label, fraud_score,
+                    review_id, analysis_job_id, model_id, model_label,
                     review_decision, reviewer_id, rationale
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     review_id,
                     job_id,
                     analysis["model"],
-                    analysis["label"],
-                    analysis["fraud_score"],
+                    analysis["assessment"],
                     decision,
                     reviewer_id,
                     rationale,

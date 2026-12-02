@@ -9,7 +9,7 @@
   <body>
     <header class="site-header">
       <nav class="site-nav" aria-label="Primary navigation">
-        <a class="brand" href="/">Marketplace Check</a>
+        <a class="brand" href="/">Financial Scam Risk Review</a>
         <div class="nav-links">
           <a href="/analysis">Analysis</a>
           <a href="/evaluation">Evaluation</a>
@@ -23,17 +23,17 @@
       <h1>Transparency and Data Use</h1>
       <dl class="transparency-facts">
         <dt>Model</dt>
-        <dd><code>{{ model_id }}</code>, a local Ollama language model prompted to score marketplace fraud patterns. It is not specifically trained or validated for marketplace fraud, and its scores are uncalibrated model judgments.</dd>
+        <dd><code>{{ model_id }}</code>, an Ollama language model prompted to identify common financial-fraud signals across emails, chats, listings, and other text. It is not a specialized or validated fraud detector; its assessments are unvalidated model judgments.</dd>
         <dt>Decision policy</dt>
-        <dd>Scores at or below {{ review_lower_percent }} are labeled likely legitimate; scores above {{ review_lower_percent }} and below {{ review_upper_percent }} require human review; scores at or above {{ fraud_threshold_percent }} are flagged as potentially fraudulent.</dd>
+        <dd>The model returns one of three qualitative assessments: no clear signals, uncertain (human review recommended), or potential warning signs. These labels do not establish whether a message is fraudulent or safe. The user makes the final decision.</dd>
         <dt>Explanation</dt>
-        <dd>The model supports text-omission and LIME explanations; these are approximate and its score is uncalibrated. LIME samples 12 perturbations, reuses the original score, and batches short listings into one local inference call.</dd>
+        <dd>The app offers one on-demand LLM-generated post-hoc explanation with a summary and up to three input quotes. It is not a faithful record of internal reasoning and may be wrong; quoted text is checked against the submitted input.</dd>
         <dt>Data and retention</dt>
-        <dd>Listing text is held in server memory while an asynchronous job runs and is not written to disk. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
+        <dd>Submitted text is sent to the configured Ollama endpoint and held in this app's server memory while an asynchronous job runs; this app does not write raw text to disk. A remote endpoint receives the text. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
         <dt>Human control</dt>
-        <dd>The app never removes a listing. Review decisions, model metadata, and optional reviewer notes are saved locally. The listing text is not included.</dd>
+        <dd>The app never takes action on a message, account, or listing. Review decisions, model metadata, and optional reviewer notes are saved locally. Submitted text is not included.</dd>
         <dt>Limitations</dt>
-        <dd>The score is not a calibrated probability or accuracy measure. Buyer/seller dialogues are scored as a whole and by individual turn; the highest fraud-category match is used, which can increase false positives. Text is sent to the configured local Ollama service and this prototype has not been validated on representative marketplace data.</dd>
+        <dd>The assessment is not validated evidence of fraud or safety. Buyer/seller dialogues are assessed as a whole and by individual turn; the most cautionary assessment and identified patterns are shown, which can increase false positives. This prototype has not been validated on representative, cross-channel financial-fraud data; it can miss scams or flag legitimate messages.</dd>
       </dl>
     </main>
   </body>

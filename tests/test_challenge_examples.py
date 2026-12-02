@@ -22,16 +22,19 @@ class ChallengeExampleTests(unittest.TestCase):
             },
         )
 
-    def test_evaluator_reports_flag_review_and_legitimate_decisions(self):
+    def test_evaluator_reports_qualitative_assessment_outcomes(self):
         examples = [
             {"id": "S01", "scenario": "scam", "expected_fraud": "true", "text": "scam"},
             {"id": "L01", "scenario": "ordinary_sale", "expected_fraud": "false", "text": "sale"},
             {"id": "L02", "scenario": "ordinary_sale", "expected_fraud": "false", "text": "sale"},
         ]
-        fraud_scores = (0.70, 0.31, 0.30)
         mocked_groups = [
-            {label: score for label in FRAUD_LABELS}
-            for score in fraud_scores
+            {
+                "assessment": "potential_warning_signs",
+                "risk_patterns": [FRAUD_LABELS[0]],
+            },
+            {"assessment": "uncertain", "risk_patterns": []},
+            {"assessment": "no_clear_signals", "risk_patterns": []},
         ]
 
         with patch.object(
@@ -45,16 +48,20 @@ class ChallengeExampleTests(unittest.TestCase):
             )
 
         self.assertEqual(
-            [result["decision"] for result in results],
+            [result["assessment"] for result in results],
             [
-                "potentially_fraudulent",
-                "human_review_required",
-                "likely_legitimate",
+                "potential_warning_signs",
+                "uncertain",
+                "no_clear_signals",
             ],
         )
         self.assertEqual(
+            [result["review_required"] for result in results],
+            ["false", "true", "false"],
+        )
+        self.assertEqual(
             [result["outcome"] for result in results],
-            ["true_positive", "true_negative", "true_negative"],
+            ["true_positive", "needs_review", "true_negative"],
         )
 
 

@@ -8,14 +8,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from marketplace_fraud_detection.config import (  # noqa: E402
-    FRAUD_LABELS,
-    FRAUD_THRESHOLD,
     MODEL_ID,
 )
 from marketplace_fraud_detection.services.model_service import (  # noqa: E402
     classify_texts,
     get_classifier,
-    get_decision,
 )
 
 
@@ -48,22 +45,26 @@ def load_examples():
 
 
 def evaluate_examples(examples, classifier):
-    grouped_scores = classify_texts(
+    grouped_assessments = classify_texts(
         [example["text"] for example in examples],
         classifier,
     )
     results = []
-    for example, scores in zip(examples, grouped_scores):
-        fraud_category_scores = {
-            label: scores.get(label, 0.0)
-            for label in FRAUD_LABELS
-        }
-        fraud_score = max(fraud_category_scores.values())
-        decision, review_required, predicted_fraud = get_decision(fraud_score)
+    for example, assessment_result in zip(examples, grouped_assessments):
+        assessment = assessment_result["assessment"]
+        review_required = assessment == "uncertain"
+        predicted_fraud = assessment == "potential_warning_signs"
         expected_fraud = example["expected_fraud"] == "true"
-        top_category = max(
-            fraud_category_scores,
-            key=fraud_category_scores.get,
+        outcome = (
+            "needs_review"
+            if review_required
+            else "true_positive"
+            if expected_fraud and predicted_fraud
+            else "false_negative"
+            if expected_fraud
+            else "false_positive"
+            if predicted_fraud
+            else "true_negative"
         )
         results.append(
             {
@@ -71,20 +72,11 @@ def evaluate_examples(examples, classifier):
                 "model": MODEL_ID,
                 "scenario": example["scenario"],
                 "expected_fraud": str(expected_fraud).lower(),
-                "fraud_score": round(float(fraud_score), 4),
-                "decision": decision,
+                "assessment": assessment,
                 "review_required": str(review_required).lower(),
                 "predicted_fraud": str(predicted_fraud).lower(),
-                "outcome": (
-                    "true_positive"
-                    if expected_fraud and predicted_fraud
-                    else "false_negative"
-                    if expected_fraud
-                    else "false_positive"
-                    if predicted_fraud
-                    else "true_negative"
-                ),
-                "top_category": top_category,
+                "outcome": outcome,
+                "risk_patterns": "; ".join(assessment_result["risk_patterns"]),
             }
         )
     return results
@@ -96,12 +88,11 @@ def write_results(results):
         "model",
         "scenario",
         "expected_fraud",
-        "fraud_score",
-        "decision",
+        "assessment",
         "review_required",
         "predicted_fraud",
         "outcome",
-        "top_category",
+        "risk_patterns",
     )
     with RESULTS_PATH.open("w", encoding="utf-8", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=fields)
@@ -130,19 +121,19 @@ def build_report(results):
         result["expected_fraud"] == "true"
         for result in results
     )
-    flagged_count = outcomes["true_positive"] + outcomes["false_positive"]
+    warning_count = outcomes["true_positive"] + outcomes["false_positive"]
     correct_count = outcomes["true_positive"] + outcomes["true_negative"]
+    resolved_count = len(results) - outcomes["needs_review"]
     lines = [
         "# Synthetic challenge-set results",
         "",
         f"- Examples: {len(results)} (synthetic; 10 per scenario group)",
         f"- Ollama model tag: `{MODEL_ID}`",
-        f"- Flag cutoff: fraud score >= {FRAUD_THRESHOLD:.0%}",
-        "- Binary error counts treat only `potentially_fraudulent` as a positive "
-        "prediction; `human_review_required` is not counted as a high-risk flag.",
-        "- Scoring: Ollama assigns uncalibrated 0-1 match scores for each fraud "
-        "pattern. The app uses the maximum fraud-category score across the full "
-        "text and, for speaker-labeled dialogues, each turn.",
+        "- Positive predictions are `potential_warning_signs`; `uncertain` cases "
+        "are counted separately as requiring human review and excluded from "
+        "resolved-case accuracy.",
+        "- The app assesses the full text and, for speaker-labeled dialogues, "
+        "each turn. The most cautionary qualitative assessment is shown.",
         "",
         "## Overall outcomes",
         "",
@@ -152,26 +143,27 @@ def build_report(results):
         f"| False positives | {outcomes['false_positive']} |",
         f"| True negatives | {outcomes['true_negative']} |",
         f"| Misses (false negatives) | {outcomes['false_negative']} |",
-        f"| High-risk flag rate on legitimate cases | "
+        f"| Human review required | {outcomes['needs_review']} |",
+        f"| Potential-warning rate on legitimate cases | "
         f"{format_rate(outcomes['false_positive'], legitimate_count)} |",
         f"| Miss rate on scam cases | "
         f"{format_rate(outcomes['false_negative'], scam_count)} |",
-        f"| Precision among high-risk flags | "
-        f"{format_rate(outcomes['true_positive'], flagged_count)} |",
-        f"| Accuracy on this synthetic set | "
-        f"{format_rate(correct_count, len(results))} |",
+        f"| Precision among potential-warning results | "
+        f"{format_rate(outcomes['true_positive'], warning_count)} |",
+        f"| Accuracy among resolved cases | "
+        f"{format_rate(correct_count, resolved_count)} |",
         "",
         "## Results by scenario",
         "",
-        "| Scenario | Cases | High-risk flags | Human review | Likely legitimate | False positives | Misses |",
+        "| Scenario | Cases | Potential warning signs | Human review | No clear signals | False positives | Misses |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for scenario, cases in grouped.items():
         lines.append(
             f"| {scenario.replace('_', ' ').title()} | {len(cases)} | "
             f"{sum(case['predicted_fraud'] == 'true' for case in cases)} | "
-            f"{sum(case['decision'] == 'human_review_required' for case in cases)} | "
-            f"{sum(case['decision'] == 'likely_legitimate' for case in cases)} | "
+            f"{sum(case['review_required'] == 'true' for case in cases)} | "
+            f"{sum(case['assessment'] == 'no_clear_signals' for case in cases)} | "
             f"{sum(case['outcome'] == 'false_positive' for case in cases)} | "
             f"{sum(case['outcome'] == 'false_negative' for case in cases)} |"
         )
@@ -183,7 +175,7 @@ def build_report(results):
             f"- False positives: {', '.join(false_positives) if false_positives else 'none'}",
             f"- Misses: {', '.join(false_negatives) if false_negatives else 'none'}",
             "",
-            "Per-example scores, three-way decisions, outcomes, and highest-scoring categories "
+            "Per-example assessments, review indicators, outcomes, and supported patterns "
             "are in [`challenge_example_results.csv`](../data/challenge_example_results.csv).",
             "",
             "## Interpretation and limits",
@@ -193,10 +185,9 @@ def build_report(results):
             "Expected labels reflect the scenario author's intent. This small "
             "stress test can expose obvious false alarms and misses in the selected "
             "phrasing, but it does not estimate marketplace accuracy, establish "
-            "fairness across language groups, or validate the provisional cutoff. "
-            "Scores are uncalibrated model outputs. Re-run the script after changing "
-            "the model, scoring prompt, scoring logic, or cutoff; the resulting "
-            "report and scores may change.",
+            "fairness across language groups. The qualitative labels are not "
+            "validated predictions. Re-run the script after changing the model, "
+            "prompt, or assessment logic; the resulting report may change.",
             "",
             "Reproduce with `python scripts/evaluate_challenge_examples.py`. The "
             "script queries the configured Ollama service. Pull the model with "

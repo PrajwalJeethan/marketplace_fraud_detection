@@ -18,15 +18,10 @@ from marketplace_fraud_detection.services import job_manager, model_service
 
 MODEL_ID = config.MODEL_ID
 FRAUD_LABELS = config.FRAUD_LABELS
-CANDIDATE_LABELS = config.CANDIDATE_LABELS
-FRAUD_THRESHOLD = config.FRAUD_THRESHOLD
-HUMAN_REVIEW_LOWER_THRESHOLD = config.HUMAN_REVIEW_LOWER_THRESHOLD
-HUMAN_REVIEW_UPPER_THRESHOLD = config.HUMAN_REVIEW_UPPER_THRESHOLD
+ASSESSMENTS = config.ASSESSMENTS
 MAX_TEXT_LENGTH = config.MAX_TEXT_LENGTH
 MAX_ANALYSIS_JOBS = config.MAX_ANALYSIS_JOBS
 ANALYSIS_JOB_TTL_SECONDS = config.ANALYSIS_JOB_TTL_SECONDS
-MAX_EXPLANATION_SEGMENTS = config.MAX_EXPLANATION_SEGMENTS
-CLASSIFIER_BATCH_SIZE = config.CLASSIFIER_BATCH_SIZE
 REVIEW_DECISIONS = config.REVIEW_DECISIONS
 FEEDBACK_VALUES = config.FEEDBACK_VALUES
 
@@ -62,7 +57,6 @@ def create_analysis_job(function, text):
         analysis_jobs[job_id] = {
             "analysis_future": future,
             "explanation_future": None,
-            "explanation_futures": {},
             "created_at": time.monotonic(),
             "text": text.strip(),
         }
@@ -73,22 +67,6 @@ def get_classifier():
     return model_service.get_classifier()
 
 
-def get_fraud_score(result):
-    return model_service.get_fraud_score(result)
-
-
-def get_fraud_category_scores(result):
-    return model_service.get_fraud_category_scores(result)
-
-
-def get_decision(fraud_score):
-    return model_service.get_decision(fraud_score)
-
-
-def split_explanation_segments(text):
-    return model_service.split_explanation_segments(text)
-
-
 def analyze_listing(text, classifier=None):
     return model_service.analyze_listing(
         text,
@@ -96,21 +74,11 @@ def analyze_listing(text, classifier=None):
     )
 
 
-def explain_with_classifier(
-    text, original_score, original_category_scores, classifier=None
-):
-    return model_service.explain_with_classifier(
+def explain_with_llm(text, assessment, risk_patterns, classifier=None):
+    return model_service.explain_with_llm(
         text,
-        original_score,
-        original_category_scores,
-        classifier=classifier or get_classifier(),
-    )
-
-
-def explain_with_lime(text, original_score, classifier=None):
-    return model_service.explain_with_lime(
-        text,
-        original_score,
+        assessment,
+        risk_patterns,
         classifier=classifier or get_classifier(),
     )
 
@@ -170,8 +138,7 @@ registry = {
     "create_analysis_job": lambda *args, **kwargs: create_analysis_job(*args, **kwargs),
     "get_analysis_job": lambda *args, **kwargs: get_analysis_job(*args, **kwargs),
     "analyze_listing": lambda *args, **kwargs: analyze_listing(*args, **kwargs),
-    "explain_with_classifier": lambda *args, **kwargs: explain_with_classifier(*args, **kwargs),
-    "explain_with_lime": lambda *args, **kwargs: explain_with_lime(*args, **kwargs),
+    "explain_with_llm": lambda *args, **kwargs: explain_with_llm(*args, **kwargs),
     "analysis_executor": DynamicExecutor(),
     "record_human_review": lambda *args, **kwargs: record_human_review(*args, **kwargs),
     "record_usability_response": lambda *args, **kwargs: record_usability_response(*args, **kwargs),

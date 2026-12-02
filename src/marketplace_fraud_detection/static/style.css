@@ -246,11 +246,6 @@ button:disabled {
   font-size: 1rem;
 }
 
-.score-line {
-  margin: 0.65rem 0;
-  color: var(--amber);
-}
-
 .explanation-note,
 .model-name,
 #disclaimer,
@@ -275,12 +270,6 @@ button:disabled {
 
 #explanation-panel h4 {
   margin: 0.9rem 0 0.25rem;
-}
-
-.feature-category-effect {
-  margin: 0.15rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
 }
 
 .human-review {
