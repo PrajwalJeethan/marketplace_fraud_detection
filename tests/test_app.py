@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from concurrent.futures import Future
 from unittest.mock import Mock, patch
 
@@ -272,7 +273,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(review_response.json["status"], "recorded")
         self.assertEqual(review_response.json["assessment"], "uncertain")
         self.assertNotIn("fraud_score", review_response.json)
-        with sqlite3.connect(marketplace_app.REVIEW_DB_PATH) as connection:
+        with closing(sqlite3.connect(marketplace_app.REVIEW_DB_PATH)) as connection:
             schema = connection.execute("PRAGMA table_info(human_reviews)").fetchall()
             columns = {row[1] for row in schema}
             score_column = next(row for row in schema if row[1] == "fraud_score")
@@ -448,7 +449,7 @@ class MarketplaceAppTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 201)
-        with sqlite3.connect(marketplace_app.REVIEW_DB_PATH) as connection:
+        with closing(sqlite3.connect(marketplace_app.REVIEW_DB_PATH)) as connection:
             record = connection.execute(
                 "SELECT analysis_job_id, feedback_value FROM usefulness_feedback"
             ).fetchone()

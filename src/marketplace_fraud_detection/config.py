@@ -6,7 +6,7 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://141.147.90.117")
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY") or None
 OLLAMA_TIMEOUT_SECONDS = 120
 OLLAMA_KEEP_ALIVE = "10m"
-OLLAMA_BATCH_SIZE = 8
+OLLAMA_BATCH_SIZE = 4
 BASE_FRAUD_LABELS = (
     "a potentially fraudulent financial message, email, chat, or online listing",
     "advance payment scam",
