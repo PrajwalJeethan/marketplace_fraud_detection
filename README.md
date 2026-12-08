@@ -61,11 +61,11 @@ polls for the result. The Flask app queues analysis through one background
 worker, so concurrent users wait in line rather than running model requests in
 parallel. Submitted text is held in the app's memory while a job is active; it
 is not saved in the SQLite review database. Text is sent to the configured
-Ollama endpoint, so the Oracle Cloud host receives it. Analysis jobs expire
-after 15 minutes and are pruned on a later request; completed jobs can remain
-in memory until that pruning happens or the app restarts. Review, feedback,
-and participant evaluation metadata are stored in a local SQLite file. Review records do not
-include the submitted text.
+Ollama endpoint (Oracle Cloud), so the machine hosting that endpoint receives it. Analysis
+jobs expire after 15 minutes and are pruned on a later request; completed jobs
+can remain in memory until that pruning happens or the app restarts. Review,
+feedback, and participant evaluation metadata are stored in a local SQLite
+file. Review records do not include the submitted text.
 
 ## Get started
 
@@ -164,9 +164,10 @@ Omit the token prompt and `export OLLAMA_API_KEY` if Nginx does not require a
 bearer token. After stopping the app, the final command clears the token from
 the current shell.
 
-The UI is available at <http://127.0.0.1:5000>. `app.py` enables Flask debug
-mode for local development, and the prototype has no reviewer authentication;
-do not expose it directly to the public internet or use it for real cases.
+The UI is available at <http://127.0.0.1:5000>. `app.py` starts Flask's
+development server and does not explicitly enable debug mode. The prototype
+has no reviewer authentication; do not expose it directly to the public
+internet or use it for real cases. Use a production WSGI server for deployment.
 For local Ollama instead, set `OLLAMA_BASE_URL` to
 `http://127.0.0.1:11434`.
 
@@ -208,6 +209,7 @@ you trust.
   decision for that assessment.
 - `GET /api/evaluation/export.csv` and `GET /api/reviews/export.csv` — download
   evaluation and human-review records.
+- `GET /challenge-report` — view the checked-in synthetic challenge-set report.
 
 For example:
 
@@ -237,8 +239,9 @@ python -m pip install build
 python -m build
 ```
 
-GitHub Actions runs the unit tests and package build on pushes and pull
-requests.
+GitHub Actions runs the unit tests and package build on pushes, pull requests,
+and manual dispatch, using Python 3.10 and 3.13. The unit tests mock model
+responses; they do not call Ollama or require an Ollama token.
 
 ## Synthetic fairness challenge examples
 
@@ -252,16 +255,26 @@ constant. Run the evaluator with Ollama available and the selected model pulled:
 python scripts/evaluate_challenge_examples.py
 ```
 
-This writes per-example results to
+The latest checked-in run used `qwen2.5:7b` at temperature 0, with no seed, and
+was recorded on 2026-12-06. It evaluated 50 examples: 8 scam examples were
+marked as potential warning signs, 2 scam examples were missed, no legitimate
+examples were marked as potential warning signs, and none were marked
+uncertain. Thus, 48/50 cases had a resolved outcome. The matched pairs had the
+same assessment for 10/10 legitimate pairs; 2/5 scam pairs changed assessment.
+The reported zero-false-positive upper bound ranges from 13.9% to 45.1% across
+writing-style groups, reflecting the small group sizes.
+
+These are results from one run, not stable performance estimates. All examples
+are synthetic and authored by the project team; the set is not representative
+production data or independently verified ground truth. The results do not
+establish real-world accuracy or fairness, and can change with the model,
+prompt, or assessment code.
+
+The evaluator writes per-example results to
 [`data/challenge_example_results.csv`](data/challenge_example_results.csv) and
 a summary to [`docs/challenge_examples_report.md`](docs/challenge_examples_report.md).
-The checked-in outputs may reflect an earlier model or prompt version; rerun
-the evaluator to produce results for the current configuration. The report
-records the model, run time, temperature, and that no seed is set; it is a
-single run, not a repeated-trial estimate.
-
-This small, synthetic set is not representative production data, independently
-verified ground truth, or evidence of real-world accuracy or fairness.
+Rerun the evaluator after changing the model, prompt, or assessment code to
+record a new result for that configuration.
 
 ## Project layout
 
