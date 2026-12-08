@@ -34,11 +34,33 @@
         <dd>The app never takes action on a message, account, or listing. Review decisions, model metadata, and optional reviewer notes are saved locally. Submitted text is not included.</dd>
         <dt>Fairness and bias</dt>
         <dd>
-          Non-native English, slang, typos, or regional language can lead to wrongly flagged messages, and scams written in these styles can be missed.
+          Non-native English, typos, or regional language can lead to wrongly flagged messages. Informal slang and scams written in these styles can be missed.
         </dd>
         <dt>Limitations</dt>
         <dd>The assessment is not validated evidence of fraud or safety. Buyer/seller dialogues are assessed as a whole and by individual turn; the most cautionary assessment and identified patterns are shown, which can increase false positives. This prototype has not been validated on representative, cross-channel financial-fraud data; it can miss scams or flag legitimate messages.</dd>
       </dl>
+        {% if challenge_results %}
+        <section aria-labelledby="challenge-evidence-heading">
+          <h2 id="challenge-evidence-heading">Synthetic challenge-set evidence</h2>
+          <p>{{ challenge_results.legitimate_false_positives }}/{{ challenge_results.legitimate_count }} legitimate examples were marked as potential warning signs. {{ challenge_results.human_review_count }} cases were marked uncertain.</p>
+          <ul>
+            {% for style in challenge_results.style_summaries %}
+            <li>{{ style.label }} {{ style.false_positive_count }}/{{ style.sample_count }} legitimate examples were marked as potential warning signs.</li>
+            {% endfor %}
+          </ul>
+          {% if challenge_results.zero_event_upper_bound_range %}
+          <p>
+            For styles with zero false positives, the one-sided 95% upper-bound
+            estimate ranges from
+            {{ "%.1f"|format(challenge_results.zero_event_upper_bound_range[0]) }}%
+            to
+            {{ "%.1f"|format(challenge_results.zero_event_upper_bound_range[1]) }}%.
+          </p>
+          {% endif %}
+          <p>{{ challenge_results.legitimate_matched_pair_same_count }}/{{ challenge_results.legitimate_matched_pair_count }} legitimate pairs had the same assessment. {{ challenge_results.scam_pair_changes|length }}/{{ challenge_results.scam_matched_pair_count }} matched scam pairs changed assessment.</p>
+          <p><a href="/challenge-report">Read the full synthetic challenge-set report</a>.</p>
+        </section>
+        {% endif %}
     </main>
   </body>
 </html>
