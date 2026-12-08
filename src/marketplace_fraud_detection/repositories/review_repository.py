@@ -3,6 +3,13 @@ import sqlite3
 from uuid import uuid4
 
 
+_AGREEING_DECISIONS = {
+    "potential_warning_signs": "confirmed_suspicious",
+    "no_clear_signals": "marked_legitimate",
+    "uncertain": "escalated",
+}
+
+
 def connect_review_db(database_path):
     os.makedirs(os.path.dirname(os.path.abspath(database_path)), exist_ok=True)
     connection = sqlite3.connect(database_path, timeout=5)
@@ -51,6 +58,7 @@ def ensure_human_review_table(connection):
                 model_label TEXT NOT NULL,
                 fraud_score REAL,
                 review_decision TEXT NOT NULL,
+                reviewer_agreed_with_ai INTEGER,
                 reviewer_id TEXT,
                 rationale TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -73,6 +81,7 @@ def ensure_human_review_table(connection):
                     model_label TEXT NOT NULL,
                     fraud_score REAL,
                     review_decision TEXT NOT NULL,
+                    reviewer_agreed_with_ai INTEGER,
                     reviewer_id TEXT,
                     rationale TEXT,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -95,6 +104,36 @@ def ensure_human_review_table(connection):
                 "ALTER TABLE human_reviews_migrating RENAME TO human_reviews"
             )
 
+        columns = connection.execute("PRAGMA table_info(human_reviews)").fetchall()
+        agreement_column = next(
+            (column for column in columns if column["name"] == "reviewer_agreed_with_ai"),
+            None,
+        )
+        if agreement_column is None:
+            connection.execute(
+                "ALTER TABLE human_reviews ADD COLUMN reviewer_agreed_with_ai INTEGER"
+            )
+        connection.execute(
+            """
+            UPDATE human_reviews
+            SET reviewer_agreed_with_ai = CASE
+                WHEN (model_label = 'potential_warning_signs'
+                      AND review_decision = 'confirmed_suspicious')
+                  OR (model_label = 'no_clear_signals'
+                      AND review_decision = 'marked_legitimate')
+                  OR (model_label = 'uncertain'
+                      AND review_decision = 'escalated')
+                THEN 1
+                WHEN model_label IN (
+                        'potential_warning_signs', 'no_clear_signals', 'uncertain'
+                     )
+                THEN 0
+                ELSE NULL
+            END
+            WHERE reviewer_agreed_with_ai IS NULL
+            """
+        )
+
 
 def record_human_review(database_path, job_id, analysis, decision, reviewer_id, rationale):
     review_id = uuid4().hex
@@ -106,8 +145,8 @@ def record_human_review(database_path, job_id, analysis, decision, reviewer_id, 
                 """
                 INSERT INTO human_reviews (
                     review_id, analysis_job_id, model_id, model_label,
-                    review_decision, reviewer_id, rationale
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    review_decision, reviewer_agreed_with_ai, reviewer_id, rationale
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     review_id,
@@ -115,6 +154,11 @@ def record_human_review(database_path, job_id, analysis, decision, reviewer_id, 
                     analysis["model"],
                     analysis["assessment"],
                     decision,
+                    (
+                        int(decision == _AGREEING_DECISIONS[analysis["assessment"]])
+                        if analysis["assessment"] in _AGREEING_DECISIONS
+                        else None
+                    ),
                     reviewer_id,
                     rationale,
                 ),

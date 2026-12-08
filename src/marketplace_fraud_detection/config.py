@@ -7,6 +7,7 @@ OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY") or None
 OLLAMA_TIMEOUT_SECONDS = 120
 OLLAMA_KEEP_ALIVE = "10m"
 OLLAMA_BATCH_SIZE = 4
+OLLAMA_TEMPERATURE = 0
 BASE_FRAUD_LABELS = (
     "a potentially fraudulent financial message, email, chat, or online listing",
     "advance payment scam",

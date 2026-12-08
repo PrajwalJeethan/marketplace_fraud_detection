@@ -11,6 +11,7 @@ from ..config import (
     OLLAMA_BATCH_SIZE,
     OLLAMA_KEEP_ALIVE,
     OLLAMA_TIMEOUT_SECONDS,
+    OLLAMA_TEMPERATURE,
 )
 
 
@@ -95,7 +96,10 @@ class OllamaClassifier:
                 "format": output_format,
                 "stream": False,
                 "keep_alive": self.keep_alive,
-                "options": {"temperature": 0, "num_predict": num_predict},
+                "options": {
+                    "temperature": OLLAMA_TEMPERATURE,
+                    "num_predict": num_predict,
+                },
             }
         ).encode("utf-8")
         headers = {"Content-Type": "application/json"}

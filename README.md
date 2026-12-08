@@ -51,7 +51,7 @@ flowchart LR
     Service --> Jobs
     Jobs --> Routes
     Routes -->|Results| UI
-    Routes -->|Review, feedback, evaluation metadata| SQLite[(SQLite on Flask host)]
+    Routes -->|Review, feedback, evaluation metadata| Database[(Local SQLite)]
     Evaluator[Challenge-set evaluator] --> Service
     Evaluator -->|CSV results and report| Artifacts[data/ and docs/]
 ```
@@ -64,8 +64,8 @@ is not saved in the SQLite review database. Text is sent to the configured
 Ollama endpoint, so the Oracle Cloud host receives it. Analysis jobs expire
 after 15 minutes and are pruned on a later request; completed jobs can remain
 in memory until that pruning happens or the app restarts. Review, feedback,
-and participant evaluation metadata are stored locally in SQLite. Review
-records do not include the submitted text.
+and participant evaluation metadata are stored in a local SQLite file. Review records do not
+include the submitted text.
 
 ## Get started
 
@@ -179,7 +179,7 @@ For local Ollama instead, set `OLLAMA_BASE_URL` to
 | `OLLAMA_API_KEY` | Optional bearer token sent in the `Authorization` header. The proxy must validate it. | Unset |
 | `OLLAMA_TIMEOUT_SECONDS` | Maximum wait for each Ollama request. This is currently a code setting, not an environment variable. | 120 seconds |
 | `OLLAMA_BATCH_SIZE` | Texts sent in each classification request. This is currently a code setting, not an environment variable. | 4 |
-| `REVIEW_DB_PATH` | SQLite file path for review, feedback, and evaluation data. | `instance/review_decisions.sqlite3` |
+| `REVIEW_DB_PATH` | Local SQLite file path for review and evaluation metadata. | `instance/review_decisions.sqlite3` |
 
 The default client timeout is 120 seconds. Set Nginx's `proxy_read_timeout`
 above that (for example, 180 seconds) so Nginx does not return a 504 first. If
@@ -203,7 +203,9 @@ you trust.
 - `POST /api/analyze/<job_id>/feedback` — save usefulness feedback.
 - `POST /api/evaluation` — save a consented usability response.
 - `GET /api/evaluation/summary` — retrieve aggregate usability and feedback
-  results.
+  results, plus reviewer agreement and override counts and rates by model
+  assessment. An override is a human decision that differs from the aligned
+  decision for that assessment.
 - `GET /api/evaluation/export.csv` and `GET /api/reviews/export.csv` — download
   evaluation and human-review records.
 
@@ -238,11 +240,13 @@ python -m build
 GitHub Actions runs the unit tests and package build on pushes and pull
 requests.
 
-## Synthetic challenge examples
+## Synthetic fairness challenge examples
 
-The repository includes 40 authored, synthetic examples covering scams,
-ordinary sales, non-native English, and urgent but legitimate wording. Run the
-evaluator with Ollama available and the selected model pulled:
+The repository includes 50 authored synthetic examples covering scams,
+ordinary sales, non-native English, urgent but legitimate messages, and
+informal slang or heavy typos. Fifteen matched pairs compare standard and
+non-standard wording while keeping the expected label and underlying facts
+constant. Run the evaluator with Ollama available and the selected model pulled:
 
 ```bash
 python scripts/evaluate_challenge_examples.py
@@ -252,7 +256,9 @@ This writes per-example results to
 [`data/challenge_example_results.csv`](data/challenge_example_results.csv) and
 a summary to [`docs/challenge_examples_report.md`](docs/challenge_examples_report.md).
 The checked-in outputs may reflect an earlier model or prompt version; rerun
-the evaluator to produce results for the current configuration.
+the evaluator to produce results for the current configuration. The report
+records the model, run time, temperature, and that no seed is set; it is a
+single run, not a repeated-trial estimate.
 
 This small, synthetic set is not representative production data, independently
 verified ground truth, or evidence of real-world accuracy or fairness.

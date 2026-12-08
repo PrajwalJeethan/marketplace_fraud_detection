@@ -49,6 +49,29 @@
         <div id="feedback-chart" class="bar-chart"></div>
       </section>
 
+      <section class="chart-section" aria-labelledby="review-agreement-title">
+        <h2 id="review-agreement-title">Reviewer agreement and overrides</h2>
+        <p class="explanation-note">
+          Agreement compares each human decision with the matching model assessment:
+          potential warning signs / confirm suspicious, no clear signals / mark legitimate,
+          and uncertain / escalate. Rates use reviews with a comparable assessment.
+        </p>
+        <p id="review-agreement-empty" class="explanation-note" hidden>No human-review decisions recorded yet.</p>
+        <div class="table-wrap">
+          <table class="summary-table">
+            <thead>
+              <tr>
+                <th scope="col">Model assessment</th>
+                <th scope="col">Comparable reviews</th>
+                <th scope="col">Agreement</th>
+                <th scope="col">Overrides</th>
+              </tr>
+            </thead>
+            <tbody id="review-agreement-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
       <div class="actions">
         <a class="export-link" href="/api/evaluation/export.csv">Download usability CSV</a>
         <a class="export-link" href="/api/reviews/export.csv">Download human-review CSV</a>
@@ -60,6 +83,12 @@
         feels_in_control: "Control",
         trusts_appropriately: "Appropriate trust",
         feedback_easy: "Feedback ease"
+      };
+
+      const assessmentLabels = {
+        no_clear_signals: "No clear signals",
+        uncertain: "Uncertain",
+        potential_warning_signs: "Potential warning signs"
       };
 
       function addBar(container, label, value, maximum) {
@@ -111,6 +140,34 @@
           const feedbackMax = Math.max(helpful, notHelpful, 1);
           addBar(feedbackChart, "Helpful", helpful, feedbackMax);
           addBar(feedbackChart, "Not helpful", notHelpful, feedbackMax);
+
+          const reviewRows = document.querySelector("#review-agreement-rows");
+          const emptyReviews = document.querySelector("#review-agreement-empty");
+          reviewRows.replaceChildren();
+          emptyReviews.hidden = data.review_agreement.length > 0;
+          data.review_agreement.forEach((item) => {
+            const row = document.createElement("tr");
+            const assessment = document.createElement("th");
+            assessment.scope = "row";
+            assessment.textContent =
+              assessmentLabels[item.assessment] || item.assessment.split("_").join(" ");
+
+            const comparable = document.createElement("td");
+            comparable.textContent = item.comparable_count;
+
+            const agreement = document.createElement("td");
+            agreement.textContent = item.agreement_rate === null
+              ? "No comparable reviews"
+              : `${(item.agreement_rate * 100).toFixed(1)}% (${item.agreement_count} of ${item.comparable_count})`;
+
+            const overrides = document.createElement("td");
+            overrides.textContent = item.override_rate === null
+              ? "No comparable reviews"
+              : `${(item.override_rate * 100).toFixed(1)}% (${item.override_count} of ${item.comparable_count})`;
+
+            row.append(assessment, comparable, agreement, overrides);
+            reviewRows.appendChild(row);
+          });
         } catch (error) {
           status.textContent = error.message;
         }

@@ -468,6 +468,29 @@ button:disabled {
   text-align: right;
 }
 
+.table-wrap {
+  overflow-x: auto;
+}
+
+.summary-table {
+  width: 100%;
+  margin-top: 1rem;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 0.65rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-table thead th {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
 .export-link {
   display: inline-block;
   margin-top: 0.75rem;

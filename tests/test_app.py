@@ -81,6 +81,28 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertIn(b"Record human decision", response.data)
         self.assertNotIn(b"SHAP", response.data)
 
+    def test_transparency_page_describes_affected_groups_and_links_challenge_evidence(self):
+        response = self.client.get("/transparency")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Fairness and bias", response.data)
+        self.assertIn(b"Non-native English", response.data)
+        self.assertIn(b"Informal slang", response.data)
+        self.assertIn(b"/challenge-report", response.data)
+        self.assertIn(b"0/40 legitimate examples", response.data)
+        self.assertIn(b"Non-native English 0/10", response.data)
+        self.assertIn(b"45.1%", response.data)
+        self.assertIn(b"cases were marked uncertain", response.data)
+        self.assertIn(b"10/10 legitimate pairs", response.data)
+        self.assertIn(b"2/5", response.data)
+
+    def test_challenge_report_route_serves_the_current_report(self):
+        response = self.client.get("/challenge-report")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/markdown")
+        self.assertIn(b"Synthetic challenge-set results", response.data)
+
     def test_evaluation_page_renders_required_five_point_radio_groups(self):
         response = self.client.get("/evaluation")
 
@@ -278,7 +300,8 @@ class MarketplaceAppTests(unittest.TestCase):
             columns = {row[1] for row in schema}
             score_column = next(row for row in schema if row[1] == "fraud_score")
             record = connection.execute(
-                "SELECT review_decision, reviewer_id, rationale, fraud_score "
+                "SELECT review_decision, reviewer_id, rationale, fraud_score, "
+                "reviewer_agreed_with_ai "
                 "FROM human_reviews"
             ).fetchone()
 
@@ -293,6 +316,7 @@ class MarketplaceAppTests(unittest.TestCase):
                 "reviewer-01",
                 "Manual review found no suspicious payment request.",
                 None,
+                0,
             ),
         )
 
@@ -323,21 +347,34 @@ class MarketplaceAppTests(unittest.TestCase):
                           'confirmed_suspicious', NULL, NULL)
                 """
             )
+            connection.execute(
+                """
+                INSERT INTO human_reviews (
+                    review_id, analysis_job_id, model_id, model_label, fraud_score,
+                    review_decision
+                ) VALUES ('aligned', 'job', 'model', 'potential_warning_signs', 0.91,
+                          'confirmed_suspicious')
+                """
+            )
             connection.commit()
 
             review_repository.ensure_human_review_table(connection)
             schema = connection.execute(
                 "PRAGMA table_info(human_reviews)"
             ).fetchall()
-            record = connection.execute(
-                "SELECT review_id, fraud_score FROM human_reviews"
-            ).fetchone()
+            records = connection.execute(
+                "SELECT review_id, fraud_score, reviewer_agreed_with_ai "
+                "FROM human_reviews ORDER BY review_id"
+            ).fetchall()
         finally:
             connection.close()
 
         score_column = next(row for row in schema if row["name"] == "fraud_score")
         self.assertEqual(score_column["notnull"], 0)
-        self.assertEqual(tuple(record), ("old", 0.72))
+        self.assertEqual(
+            [tuple(record) for record in records],
+            [("aligned", 0.91, 1), ("old", 0.72, None)],
+        )
 
     def test_invalid_human_review_decision_is_rejected(self):
         response = self.client.post(
@@ -411,6 +448,7 @@ class MarketplaceAppTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b"fraud_score", response.data)
+        self.assertIn(b"reviewer_agreed_with_ai", response.data)
         self.assertIn(b"old-label", response.data)
 
     def test_analysis_status_is_processing_while_job_runs(self):
@@ -486,6 +524,49 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(summary.status_code, 200)
         self.assertEqual(summary.json["response_count"], 1)
         self.assertEqual(summary.json["averages"]["understands_output"], 5)
+
+    def test_study_summary_reports_agreement_and_override_rates_by_assessment(self):
+        for index in range(10):
+            review_repository.record_human_review(
+                marketplace_app.REVIEW_DB_PATH,
+                f"warning-{index}",
+                {"model": "test-model", "assessment": "potential_warning_signs"},
+                "marked_legitimate" if index < 3 else "confirmed_suspicious",
+                None,
+                None,
+            )
+        review_repository.record_human_review(
+            marketplace_app.REVIEW_DB_PATH,
+            "clear",
+            {"model": "test-model", "assessment": "no_clear_signals"},
+            "marked_legitimate",
+            None,
+            None,
+        )
+        review_repository.record_human_review(
+            marketplace_app.REVIEW_DB_PATH,
+            "uncertain",
+            {"model": "test-model", "assessment": "uncertain"},
+            "escalated",
+            None,
+            None,
+        )
+
+        summary = self.client.get("/api/evaluation/summary")
+
+        self.assertEqual(summary.status_code, 200)
+        rows = {
+            row["assessment"]: row
+            for row in summary.json["review_agreement"]
+        }
+        warning_signs = rows["potential_warning_signs"]
+        self.assertEqual(warning_signs["comparable_count"], 10)
+        self.assertEqual(warning_signs["agreement_count"], 7)
+        self.assertEqual(warning_signs["override_count"], 3)
+        self.assertEqual(warning_signs["agreement_rate"], 0.7)
+        self.assertEqual(warning_signs["override_rate"], 0.3)
+        self.assertEqual(rows["no_clear_signals"]["agreement_count"], 1)
+        self.assertEqual(rows["uncertain"]["agreement_count"], 1)
 
     def test_evaluation_csv_export(self):
         self.client.post(

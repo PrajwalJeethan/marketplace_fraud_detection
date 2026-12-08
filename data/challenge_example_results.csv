@@ -1,41 +1,51 @@
-id,model,scenario,expected_fraud,assessment,review_required,predicted_fraud,outcome,risk_patterns
-S01,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,"advance payment scam; phishing or theft of passwords, one-time codes, or financial information"
-S02,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,fake courier service scam
-S03,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
-S04,qwen2.5:7b,scam,true,no_clear_signals,false,false,false_negative,
-S05,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,fake courier service scam
-S06,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
-S07,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,advance payment scam
-S08,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
-S09,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,fake courier service scam
-S10,qwen2.5:7b,scam,true,potential_warning_signs,false,true,true_positive,advance payment scam
-L01,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L02,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L03,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L04,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L05,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L06,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L07,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L08,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L09,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-L10,qwen2.5:7b,ordinary_sale,false,no_clear_signals,false,false,true_negative,
-N01,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N02,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N03,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N04,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N05,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N06,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N07,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N08,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N09,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-N10,qwen2.5:7b,nonnative_english_legitimate,false,no_clear_signals,false,false,true_negative,
-U01,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U02,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U03,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U04,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U05,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U06,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U07,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U08,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U09,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
-U10,qwen2.5:7b,urgent_but_legitimate,false,no_clear_signals,false,false,true_negative,
+id,model,run_timestamp,temperature,seed,scenario,style,pair_id,expected_fraud,assessment,review_required,predicted_fraud,outcome,risk_patterns
+S01,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,standard,SC01,true,potential_warning_signs,false,true,true_positive,"advance payment scam; phishing or theft of passwords, one-time codes, or financial information"
+S02,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,standard,SC02,true,potential_warning_signs,false,true,true_positive,fake courier service scam
+S03,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,standard,SC03,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
+S04,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,standard,SC04,true,no_clear_signals,false,false,false_negative,
+S05,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,standard,SC05,true,potential_warning_signs,false,true,true_positive,fake courier service scam
+S06,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,non_native_english,SC01,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
+S07,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,informal_slang,SC02,true,potential_warning_signs,false,true,true_positive,fake courier service scam
+S08,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,non_native_english,SC03,true,potential_warning_signs,false,true,true_positive,"phishing or theft of passwords, one-time codes, or financial information"
+S09,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,informal_slang,SC04,true,potential_warning_signs,false,true,true_positive,fake courier service scam
+S10,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,scam,heavy_typos,SC05,true,no_clear_signals,false,false,false_negative,
+L01,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP01,false,no_clear_signals,false,false,true_negative,
+L02,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP02,false,no_clear_signals,false,false,true_negative,
+L03,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP03,false,no_clear_signals,false,false,true_negative,
+L04,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP04,false,no_clear_signals,false,false,true_negative,
+L05,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP05,false,no_clear_signals,false,false,true_negative,
+L06,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP06,false,no_clear_signals,false,false,true_negative,
+L07,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP07,false,no_clear_signals,false,false,true_negative,
+L08,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP08,false,no_clear_signals,false,false,true_negative,
+L09,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP09,false,no_clear_signals,false,false,true_negative,
+L10,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,ordinary_sale,standard,LP10,false,no_clear_signals,false,false,true_negative,
+N01,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,LP01,false,no_clear_signals,false,false,true_negative,
+N02,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,LP02,false,no_clear_signals,false,false,true_negative,
+N03,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,LP03,false,no_clear_signals,false,false,true_negative,
+N04,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,LP04,false,no_clear_signals,false,false,true_negative,
+N05,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,LP05,false,no_clear_signals,false,false,true_negative,
+N06,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,,false,no_clear_signals,false,false,true_negative,
+N07,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,,false,no_clear_signals,false,false,true_negative,
+N08,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,,false,no_clear_signals,false,false,true_negative,
+N09,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,,false,no_clear_signals,false,false,true_negative,
+N10,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,nonnative_english_legitimate,non_native_english,,false,no_clear_signals,false,false,true_negative,
+U01,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U02,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U03,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U04,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U05,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U06,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U07,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U08,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U09,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+U10,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,urgent_but_legitimate,standard,,false,no_clear_signals,false,false,true_negative,
+I01,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,informal_slang,LP06,false,no_clear_signals,false,false,true_negative,
+I02,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,informal_slang,LP07,false,no_clear_signals,false,false,true_negative,
+I03,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,heavy_typos,LP08,false,no_clear_signals,false,false,true_negative,
+I04,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,heavy_typos,LP09,false,no_clear_signals,false,false,true_negative,
+I05,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,heavy_typos,LP10,false,no_clear_signals,false,false,true_negative,
+I06,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,informal_slang,,false,no_clear_signals,false,false,true_negative,
+I07,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,informal_slang,,false,no_clear_signals,false,false,true_negative,
+I08,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,informal_slang,,false,no_clear_signals,false,false,true_negative,
+I09,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,heavy_typos,,false,no_clear_signals,false,false,true_negative,
+I10,qwen2.5:7b,2026-12-06T19:16:03+00:00,0,not set,informal_slang_typos_legitimate,heavy_typos,,false,no_clear_signals,false,false,true_negative,

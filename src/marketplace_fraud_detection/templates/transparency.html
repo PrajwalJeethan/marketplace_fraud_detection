@@ -23,7 +23,7 @@
       <h1>Transparency and Data Use</h1>
       <dl class="transparency-facts">
         <dt>Model</dt>
-        <dd><code>{{ model_id }}</code>, an Ollama language model prompted to identify common financial-fraud signals across emails, chats, listings, and other text. It is not a specialized or validated fraud detector; its assessments are unvalidated model judgments.</dd>
+        <dd><code>{{ model_id }}</code>, an Ollama language model prompted to identify common financial-fraud signals across emails, chats, listings, and other text. It was not trained or fine tuned on fraud data. A prompt instructs it look for common financial-scam signals,so its assessments are unvalidated judgments, not those of a specialised fraud detector</dd>
         <dt>Decision policy</dt>
         <dd>The model returns one of three qualitative assessments: no clear signals, uncertain (human review recommended), or potential warning signs. These labels do not establish whether a message is fraudulent or safe. The user makes the final decision.</dd>
         <dt>Explanation</dt>
@@ -32,6 +32,10 @@
         <dd>Submitted text is sent to the configured Ollama endpoint and held in this app's server memory while an asynchronous job runs; this app does not write raw text to disk. A remote endpoint receives the text. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
         <dt>Human control</dt>
         <dd>The app never takes action on a message, account, or listing. Review decisions, model metadata, and optional reviewer notes are saved locally. Submitted text is not included.</dd>
+        <dt>Fairness and bias</dt>
+        <dd>
+          Non-native English, slang, typos, or regional language can lead to wrongly flagged messages, and scams written in these styles can be missed.
+        </dd>
         <dt>Limitations</dt>
         <dd>The assessment is not validated evidence of fraud or safety. Buyer/seller dialogues are assessed as a whole and by individual turn; the most cautionary assessment and identified patterns are shown, which can increase false positives. This prototype has not been validated on representative, cross-channel financial-fraud data; it can miss scams or flag legitimate messages.</dd>
       </dl>

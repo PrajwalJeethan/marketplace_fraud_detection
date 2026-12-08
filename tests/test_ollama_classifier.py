@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import URLError
 
-from marketplace_fraud_detection.config import FRAUD_LABELS
+from marketplace_fraud_detection.config import FRAUD_LABELS, OLLAMA_TEMPERATURE
 from marketplace_fraud_detection.services.ollama_classifier import OllamaClassifier
 
 
@@ -92,7 +92,11 @@ class OllamaClassifierTests(unittest.TestCase):
         request_body = json.loads(request.data)
         self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
         self.assertEqual(request_body["model"], "test-model")
-        self.assertEqual(request_body["options"]["temperature"], 0)
+        self.assertEqual(
+            request_body["options"]["temperature"],
+            OLLAMA_TEMPERATURE,
+        )
+        self.assertNotIn("seed", request_body["options"])
         self.assertEqual(request_body["keep_alive"], "10m")
         self.assertIsNone(request.get_header("Authorization"))
 
