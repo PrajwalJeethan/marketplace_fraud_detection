@@ -93,3 +93,17 @@ def explain_with_llm(text, assessment, risk_patterns, classifier=None):
         "summary": explanation["summary"],
         "evidence": explanation["evidence"],
     }
+
+
+def explain_with_lime(text, assessment, risk_patterns, classifier=None):
+    from .explainability import explain_with_lime as explain
+
+    classifier = classifier or get_classifier()
+    return explain(text, assessment, classifier)
+
+
+def explain_with_shap(text, assessment, risk_patterns, classifier=None):
+    from .explainability import explain_with_shap as explain
+
+    classifier = classifier or get_classifier()
+    return explain(text, assessment, classifier)

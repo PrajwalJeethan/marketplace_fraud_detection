@@ -35,6 +35,7 @@ REVIEW_DB_PATH = os.getenv(
 )
 
 analysis_executor = job_manager.analysis_executor
+interpretability_executor = job_manager.interpretability_executor
 analysis_jobs = job_manager.analysis_jobs
 analysis_jobs_lock = job_manager.analysis_jobs_lock
 
@@ -57,6 +58,7 @@ def create_analysis_job(function, text):
         analysis_jobs[job_id] = {
             "analysis_future": future,
             "explanation_future": None,
+            "interpretability_futures": {},
             "created_at": time.monotonic(),
             "text": text.strip(),
         }
@@ -76,6 +78,24 @@ def analyze_listing(text, classifier=None):
 
 def explain_with_llm(text, assessment, risk_patterns, classifier=None):
     return model_service.explain_with_llm(
+        text,
+        assessment,
+        risk_patterns,
+        classifier=classifier or get_classifier(),
+    )
+
+
+def explain_with_lime(text, assessment, risk_patterns, classifier=None):
+    return model_service.explain_with_lime(
+        text,
+        assessment,
+        risk_patterns,
+        classifier=classifier or get_classifier(),
+    )
+
+
+def explain_with_shap(text, assessment, risk_patterns, classifier=None):
+    return model_service.explain_with_shap(
         text,
         assessment,
         risk_patterns,
@@ -134,12 +154,20 @@ class DynamicExecutor:
         return analysis_executor.submit(*args, **kwargs)
 
 
+class DynamicInterpretabilityExecutor:
+    def submit(self, *args, **kwargs):
+        return interpretability_executor.submit(*args, **kwargs)
+
+
 registry = {
     "create_analysis_job": lambda *args, **kwargs: create_analysis_job(*args, **kwargs),
     "get_analysis_job": lambda *args, **kwargs: get_analysis_job(*args, **kwargs),
     "analyze_listing": lambda *args, **kwargs: analyze_listing(*args, **kwargs),
     "explain_with_llm": lambda *args, **kwargs: explain_with_llm(*args, **kwargs),
+    "explain_with_lime": lambda *args, **kwargs: explain_with_lime(*args, **kwargs),
+    "explain_with_shap": lambda *args, **kwargs: explain_with_shap(*args, **kwargs),
     "analysis_executor": DynamicExecutor(),
+    "interpretability_executor": DynamicInterpretabilityExecutor(),
     "record_human_review": lambda *args, **kwargs: record_human_review(*args, **kwargs),
     "record_usability_response": lambda *args, **kwargs: record_usability_response(*args, **kwargs),
     "record_usefulness_feedback": lambda *args, **kwargs: record_usefulness_feedback(*args, **kwargs),

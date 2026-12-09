@@ -25,6 +25,10 @@ automated decisions or enter sensitive personal information.
 - Can generate an optional, post-hoc explanation with up to three quotes from
   the submitted text. This is not a record of the model's internal reasoning
   and can itself be inaccurate.
+- When a reviewer selects "Escalate for more evidence", offers optional
+  asynchronous LIME and SHAP text attributions. These approximate which parts
+  of the text influence the model's qualitative label; they are not independent
+  evidence, calibrated confidence, or proof of fraud.
 - Lets a reviewer record a decision to confirm suspicion, mark a message
   legitimate, or escalate it.
 - Includes usefulness feedback and an optional participant usability
@@ -41,7 +45,9 @@ flowchart LR
     Person[Reviewer / participant] -->|Browser| UI[Flask UI]
     UI --> Routes[Flask routes and JSON API]
     Routes -->|Validate and queue| Jobs[In-memory job manager]
-    Jobs -->|One background worker| Service[Model service]
+    Jobs -->|Analysis worker| Service[Model service]
+    Jobs -->|Interpretability worker| Explainability[LIME / SHAP]
+    Explainability --> Service
     Service --> Classifier[Ollama classifier]
     Classifier -->|HTTPS /api/chat and optional bearer token| Nginx[Oracle Cloud Nginx reverse proxy]
     Nginx -->|Private network or loopback HTTP| Ollama[Ollama service on Oracle Cloud]
@@ -61,11 +67,16 @@ polls for the result. The Flask app queues analysis through one background
 worker, so concurrent users wait in line rather than running model requests in
 parallel. Submitted text is held in the app's memory while a job is active; it
 is not saved in the SQLite review database. Text is sent to the configured
-Ollama endpoint (Oracle Cloud), so the machine hosting that endpoint receives it. Analysis
-jobs expire after 15 minutes and are pruned on a later request; completed jobs
+Ollama endpoint (Oracle Cloud), so the machine hosting that endpoint receives it.
+If requested, LIME and SHAP send perturbed versions of the text to the same
+endpoint for additional classifications. Analysis
+jobs become eligible for pruning after 15 minutes once their work is complete;
+pruning occurs on a later request. Completed jobs
 can remain in memory until that pruning happens or the app restarts. Review,
 feedback, and participant evaluation metadata are stored in a local SQLite
-file. Review records do not include the submitted text.
+file. Review records do not include the submitted text. LIME/SHAP run on a
+separate single-worker in-memory queue, capped at two outstanding jobs; their
+requests can still compete with analysis for Ollama compute.
 
 ## Get started
 
@@ -200,6 +211,11 @@ you trust.
 - `GET /api/analyze/<job_id>` — poll for the assessment and supported patterns.
 - `POST /api/analyze/<job_id>/explain` — request an LLM-generated post-hoc
   explanation; poll `GET /api/analyze/<job_id>/explain?method=llm`.
+- `POST /api/analyze/<job_id>/interpretability/lime` and
+  `/api/analyze/<job_id>/interpretability/shap` — start an optional
+  asynchronous text attribution after analysis; poll the matching GET route for
+  status and results. These endpoints use hard qualitative labels, not
+  calibrated probabilities.
 - `POST /api/analyze/<job_id>/review` — save a human review decision.
 - `POST /api/analyze/<job_id>/feedback` — save usefulness feedback.
 - `POST /api/evaluation` — save a consented usability response.
@@ -220,7 +236,7 @@ curl -X POST http://127.0.0.1:5000/api/analyze \
 ```
 
 The API limits submitted text to 5,000 characters and keeps at most 20 analysis
-jobs at once.
+jobs at once. At most two LIME/SHAP jobs can be running or queued at once.
 
 ## Testing and build
 
@@ -232,6 +248,8 @@ python -m unittest discover --start-directory tests --verbose
 ```
 
 The tests mock model responses and do not require a running Ollama server.
+The LIME and SHAP tests use a deterministic local mock classifier; they do not
+send perturbed text to Ollama.
 Build distributable source and wheel packages with:
 
 ```bash
@@ -282,7 +300,7 @@ record a new result for that configuration.
 app.py                                      Local development entry point
 src/marketplace_fraud_detection/
   routes/                                   Flask pages and API endpoints
-  services/                                 Model integration and job management
+  services/                                 Model integration, explainers, and job management
   repositories/                             SQLite persistence
   templates/ and static/                    Browser interface
 scripts/evaluate_challenge_examples.py      Synthetic-set evaluator

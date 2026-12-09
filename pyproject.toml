@@ -10,6 +10,8 @@ requires-python = ">=3.10"
 dependencies = [
     "Flask>=3.0,<4",
     "huggingface_hub>=0.27,<2",
+    "lime>=0.2.0.1,<0.3",
+    "shap>=0.48,<1",
 ]
 
 [tool.setuptools.packages.find]

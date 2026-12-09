@@ -286,6 +286,29 @@ button:disabled {
   max-width: 34rem;
 }
 
+.escalation-tools {
+  margin: 1rem 0;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.escalation-tools h4 {
+  margin: 0;
+}
+
+.attribution-tool {
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.attribution-tool summary {
+  color: var(--green-dark);
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .feedback {
   margin-top: 1.25rem;
   padding-top: 1rem;

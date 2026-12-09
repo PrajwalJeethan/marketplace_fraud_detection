@@ -22,7 +22,10 @@ def marketplace_service(name):
         "get_analysis_job": job_manager.get_analysis_job,
         "analyze_listing": model_service.analyze_listing,
         "explain_with_llm": model_service.explain_with_llm,
+        "explain_with_lime": model_service.explain_with_lime,
+        "explain_with_shap": model_service.explain_with_shap,
         "analysis_executor": job_manager.analysis_executor,
+        "interpretability_executor": job_manager.interpretability_executor,
         "record_human_review": lambda *args: review_repository.record_human_review(
             current_app.config["REVIEW_DB_PATH"],
             *args,
@@ -391,6 +394,77 @@ def api_explanation_status(job_id):
     except Exception:
         current_app.logger.exception("Model explanation failed")
         return jsonify(error="The model explanation is unavailable."), 503
+
+
+@api.post("/api/analyze/<job_id>/interpretability/<method>")
+def api_start_interpretability(job_id, method):
+    explanation_functions = {
+        "lime": "explain_with_lime",
+        "shap": "explain_with_shap",
+    }
+    if method not in explanation_functions:
+        return jsonify(error="Choose either the lime or shap explanation method."), 400
+
+    job = marketplace_service("get_analysis_job")(job_id)
+    if job is None:
+        return jsonify(error="Analysis job was not found or has expired."), 404
+    if not job["analysis_future"].done():
+        return jsonify(error="Wait for the classification result first."), 409
+
+    with job_manager.analysis_jobs_lock:
+        futures = job.setdefault("interpretability_futures", {})
+        future = futures.get(method)
+        if future is not None and future.done() and (
+            future.cancelled() or future.exception() is not None
+        ):
+            current_app.logger.info(
+                "Retrying failed %s explanation for analysis job %s",
+                method.upper(),
+                job_id,
+            )
+            future = None
+            futures.pop(method, None)
+        if future is None:
+            active_count = sum(
+                not queued_future.done()
+                for queued_job in job_manager.analysis_jobs.values()
+                for queued_future in queued_job.get(
+                    "interpretability_futures", {}
+                ).values()
+            )
+            if active_count >= config.MAX_INTERPRETABILITY_JOBS:
+                return jsonify(
+                    error="The explanation queue is full. Try again shortly."
+                ), 503
+            analysis = job["analysis_future"].result()
+            future = marketplace_service("interpretability_executor").submit(
+                marketplace_service(explanation_functions[method]),
+                job["text"],
+                analysis["assessment"],
+                analysis["risk_patterns"],
+            )
+            futures[method] = future
+    return jsonify(status="processing", method=method), 202
+
+
+@api.get("/api/analyze/<job_id>/interpretability/<method>")
+def api_interpretability_status(job_id, method):
+    if method not in {"lime", "shap"}:
+        return jsonify(error="Choose either the lime or shap explanation method."), 400
+
+    job = marketplace_service("get_analysis_job")(job_id)
+    if job is None:
+        return jsonify(error="Analysis job was not found or has expired."), 404
+    future = job.get("interpretability_futures", {}).get(method)
+    if future is None:
+        return jsonify(error="This explanation has not been requested."), 409
+    if not future.done():
+        return jsonify(status="processing", method=method), 202
+    try:
+        return jsonify(explanation=future.result())
+    except Exception:
+        current_app.logger.exception("%s explanation failed", method.upper())
+        return jsonify(error=f"The {method.upper()} explanation is unavailable."), 503
 
 
 @api.post("/api/analyze/<job_id>/review")

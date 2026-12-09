@@ -65,7 +65,7 @@ The EU framework should be described through the implementation, not merely list
 | Human agency and oversight | Reviewers can confirm, reject, or escalate the model output. The system never acts on a listing. |
 | Technical robustness and safety | Qualitative assessment wording, fixed input limits, error handling, and asynchronous processing. |
 | Privacy and data governance | Listing text is not written to disk and is removed as the short-lived job expires. Review records exclude listing text and participant IDs are pseudonymous. |
-| Transparency | The model name, qualitative assessment, risk patterns, disclaimers, and post-hoc explanation method are visible. |
+| Transparency | The model name, qualitative assessment, risk patterns, disclaimers, and optional post-hoc explanation and LIME/SHAP attribution methods are visible. |
 | Diversity, non-discrimination and fairness | A synthetic stress test compares matched wording pairs and reports false positives for standard, non-native-English, slang, and typo styles. Its small sample and authorship limits are disclosed; it is not treated as proof of fairness. |
 | Societal and environmental well-being | The prototype identifies that false alerts can harm sellers and missed alerts can harm buyers. It provides review routes rather than automatic action. |
 | Accountability and auditability | Human decisions and model metadata are saved locally with timestamps and optional reviewer rationale. CSV exports support audit and evaluation. |
@@ -116,6 +116,7 @@ The following factors may introduce bias or error:
 - Never claim that the output proves fraud.
 - Expose the model ID, qualitative assessment, and identified patterns.
 - Provide an optional LLM-generated post-hoc explanation with input-grounded quotes.
+- Offer optional LIME and SHAP text attributions when a reviewer escalates; describe them as approximate model-behaviour indicators, not independent evidence.
 - Recommend human review for uncertain cases instead of making an automatic decision.
 - Do not store listing text in human-review or participant records.
 - Limit text input and advise participants not to enter personal information.
@@ -185,15 +186,24 @@ estimate marketplace accuracy or establish fairness across language groups.
 
 ## 4. Human-centred solution design
 
-The interface is organized around five responsible-AI interactions:
+The interface is organized around six responsible-AI interactions:
 
 1. **Context before analysis:** users are told that listing text is temporary and that personal information should be avoided.
 2. **Uncertain output:** users see a qualitative assessment, supported risk patterns, and a limitation disclaimer.
 3. **User-requested explanation:** users choose whether to request an LLM-generated post-hoc explanation.
-4. **Human control:** users can confirm the warning, mark it legitimate, or escalate it.
-5. **Feedback and study evidence:** users can state whether the result was helpful and participants can rate understanding, control, trust, and feedback ease.
+4. **Escalation support:** reviewers who escalate can request asynchronous LIME or SHAP text attributions. These rerun the model on perturbed text and can take time; the results do not verify fraud or establish that a highlighted phrase caused the assessment.
+5. **Human control:** users can confirm the warning, mark it legitimate, or escalate it.
+6. **Feedback and study evidence:** users can state whether the result was helpful and participants can rate understanding, control, trust, and feedback ease.
 
 Feedback does not automatically retrain or update the model. This is a privacy-preserving and safety-oriented choice for the prototype. It prevents one user's disagreement from silently changing later decisions.
+
+LIME and SHAP use the classifier's qualitative outputs as hard labels rather
+than calibrated class probabilities. Their local attributions are approximate
+and sensitive to text perturbations. They must not be presented as evidence
+that a transaction is fraudulent, or as a substitute for independent
+verification. Each perturbed text is sent to the configured Ollama endpoint,
+so requesting these methods results in additional processing of the submitted
+text by that endpoint.
 
 ## 5. Proposed evaluation plan
 

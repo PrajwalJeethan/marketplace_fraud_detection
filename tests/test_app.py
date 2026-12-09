@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from concurrent.futures import Future
@@ -38,6 +39,10 @@ class MarketplaceAppTests(unittest.TestCase):
             marketplace_app, "analysis_executor", ImmediateExecutor()
         )
         self.executor_patch.start()
+        self.interpretability_executor_patch = patch.object(
+            marketplace_app, "interpretability_executor", ImmediateExecutor()
+        )
+        self.interpretability_executor_patch.start()
         self.review_directory = tempfile.TemporaryDirectory()
         self.review_db_patch = patch.object(
             marketplace_app,
@@ -49,6 +54,7 @@ class MarketplaceAppTests(unittest.TestCase):
     def tearDown(self):
         self.review_db_patch.stop()
         self.review_directory.cleanup()
+        self.interpretability_executor_patch.stop()
         self.executor_patch.stop()
 
     def analyze(self, text):
@@ -69,7 +75,8 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertNotIn(b"Warning label cutoff", response.data)
         self.assertNotIn(b"first analysis may take longer", response.data)
         self.assertIn(b"LLM-generated post-hoc explanation", response.data)
-        self.assertNotIn(b"LIME", response.data)
+        self.assertIn(b"LIME", response.data)
+        self.assertIn(b"SHAP", response.data)
         self.assertNotIn(b"Text omission", response.data)
         self.assertIn(b"human review recommended", response.data)
         self.assertNotIn(b"fraud-risk score", response.data)
@@ -79,7 +86,12 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertIn(b"held in this app's server memory", response.data)
         self.assertIn(b"Human review decision", response.data)
         self.assertIn(b"Record human decision", response.data)
-        self.assertNotIn(b"SHAP", response.data)
+        self.assertIn(b"Optional model-attribution tools", response.data)
+        self.assertIn(b"independent evidence", response.data)
+        self.assertIn(
+            b'id="escalation-tools" class="escalation-tools" hidden',
+            response.data,
+        )
 
     def test_transparency_page_describes_affected_groups_and_links_challenge_evidence(self):
         response = self.client.get("/transparency")
@@ -272,6 +284,98 @@ class MarketplaceAppTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 400)
                 self.assertIn("error", response.json)
+
+    def test_lime_and_shap_are_queued_and_polled_as_optional_attributions(self):
+        listing = "Pay a deposit before collection."
+        lime_result = {
+            "method": "LIME local text explanation",
+            "assessment": "potential_warning_signs",
+            "features": [{"text": "deposit", "weight": 0.4, "direction": "supports this assessment"}],
+            "limitation": "Approximate attribution, not evidence.",
+        }
+        shap_result = {
+            "method": "SHAP local text attribution",
+            "assessment": "potential_warning_signs",
+            "features": [{"text": "deposit", "weight": 0.3, "direction": "supports this assessment"}],
+            "limitation": "Approximate attribution, not evidence.",
+        }
+        mock_classifier = classifier_with(
+            "potential_warning_signs", ["advance payment scam"]
+        )
+
+        with (
+            patch.object(marketplace_app, "get_classifier", return_value=mock_classifier),
+            patch.object(marketplace_app, "explain_with_lime", return_value=lime_result) as lime,
+            patch.object(marketplace_app, "explain_with_shap", return_value=shap_result) as shap,
+        ):
+            queued = self.client.post("/api/analyze", json={"text": listing})
+            self.client.get(f"/api/analyze/{queued.json['job_id']}")
+            responses = {}
+            for method, expected in (("lime", lime_result), ("shap", shap_result)):
+                started = self.client.post(
+                    f"/api/analyze/{queued.json['job_id']}/interpretability/{method}"
+                )
+                result = self.client.get(
+                    f"/api/analyze/{queued.json['job_id']}/interpretability/{method}"
+                )
+                responses[method] = (started, result, expected)
+
+        for method, (started, result, expected) in responses.items():
+            with self.subTest(method=method):
+                self.assertEqual(started.status_code, 202)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json["explanation"], expected)
+        lime.assert_called_once_with(listing, "potential_warning_signs", ["advance payment scam"])
+        shap.assert_called_once_with(listing, "potential_warning_signs", ["advance payment scam"])
+
+    def test_interpretability_status_reports_processing(self):
+        pending_future = Future()
+        mock_classifier = classifier_with("uncertain")
+        with (
+            patch.object(marketplace_app, "get_classifier", return_value=mock_classifier),
+            patch.object(marketplace_app, "explain_with_lime"),
+            patch.object(
+                marketplace_app.interpretability_executor,
+                "submit",
+                return_value=pending_future,
+            ),
+        ):
+            queued = self.client.post("/api/analyze", json={"text": "A message."})
+            self.client.get(f"/api/analyze/{queued.json['job_id']}")
+            started = self.client.post(
+                f"/api/analyze/{queued.json['job_id']}/interpretability/lime"
+            )
+            status = self.client.get(
+                f"/api/analyze/{queued.json['job_id']}/interpretability/lime"
+            )
+
+        self.assertEqual(started.status_code, 202)
+        self.assertEqual(status.status_code, 202)
+        self.assertEqual(status.json["status"], "processing")
+
+    def test_job_is_not_pruned_while_interpretability_is_running(self):
+        job_id = marketplace_app.create_analysis_job(lambda text: {}, "A message.")
+        job = marketplace_app.get_analysis_job(job_id)
+        pending_future = Future()
+        job["interpretability_futures"]["lime"] = pending_future
+        job["created_at"] = (
+            time.monotonic() - marketplace_app.ANALYSIS_JOB_TTL_SECONDS - 1
+        )
+
+        marketplace_app.prune_analysis_jobs()
+
+        self.assertIs(marketplace_app.get_analysis_job(job_id), job)
+        pending_future.set_result({"features": []})
+        marketplace_app.prune_analysis_jobs()
+        self.assertIsNone(marketplace_app.get_analysis_job(job_id))
+
+    def test_invalid_interpretability_method_is_rejected(self):
+        response = self.client.post(
+            "/api/analyze/not-a-job/interpretability/unknown"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("error", response.json)
 
     def test_human_review_persists_decision_without_listing_text(self):
         listing = "Private listing text is not part of the review record."

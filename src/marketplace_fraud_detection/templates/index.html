@@ -75,6 +75,29 @@
               <option value="marked_legitimate">Mark as legitimate</option>
               <option value="escalated">Escalate for more evidence</option>
             </select>
+            <section id="escalation-tools" class="escalation-tools" hidden>
+              <h4>Optional model-attribution tools</h4>
+              <p class="explanation-note">
+                These tools highlight text associated with the model's assessment.
+                They do not provide independent evidence or verify fraud.
+                Each method resubmits perturbed text to the configured Ollama endpoint
+                and may take several minutes.
+              </p>
+              <details class="attribution-tool">
+                <summary>LIME</summary>
+                <p class="explanation-note">A local approximation based on perturbed versions of this text.</p>
+                <button type="button" class="secondary-button" data-run-attribution="lime">Run LIME</button>
+                <p id="lime-status" class="explanation-note" role="status" aria-live="polite"></p>
+                <ol id="lime-features" class="explanation-feature-list"></ol>
+              </details>
+              <details class="attribution-tool">
+                <summary>SHAP</summary>
+                <p class="explanation-note">Approximate word-segment attributions for this model output.</p>
+                <button type="button" class="secondary-button" data-run-attribution="shap">Run SHAP</button>
+                <p id="shap-status" class="explanation-note" role="status" aria-live="polite"></p>
+                <ol id="shap-features" class="explanation-feature-list"></ol>
+              </details>
+            </section>
             <label for="reviewer-id">Reviewer ID (optional)</label>
             <input id="reviewer-id" name="reviewer_id" maxlength="80" autocomplete="off">
             <label for="review-rationale">Rationale (optional, max 500 characters)</label>
@@ -106,9 +129,12 @@
       const humanReviewForm = document.querySelector("#human-review-form");
       const recordReviewButton = document.querySelector("#record-review-button");
       const reviewRecordStatus = document.querySelector("#review-record-status");
+      const reviewDecision = document.querySelector("#review-decision");
+      const escalationTools = document.querySelector("#escalation-tools");
       const characterCount = document.querySelector("#character-count");
       const feedbackStatus = document.querySelector("#feedback-status");
       let currentJobId = null;
+      let analysisGeneration = 0;
 
       const samples = {
         scam: `Dear Taxpayer,
@@ -124,6 +150,18 @@ Internal Revenue Service`,
 
       function updateCharacterCount() {
         characterCount.textContent = `${listingText.value.length} / 5000 characters`;
+      }
+
+      function resetAttributionResults() {
+        document.querySelectorAll("[data-run-attribution]").forEach((button) => {
+          button.disabled = false;
+        });
+        document.querySelectorAll("#lime-status, #shap-status").forEach((item) => {
+          item.textContent = "";
+        });
+        document.querySelectorAll("#lime-features, #shap-features").forEach((item) => {
+          item.replaceChildren();
+        });
       }
 
       async function readJsonResponse(response) {
@@ -154,16 +192,84 @@ Internal Revenue Service`,
         });
       });
 
+      reviewDecision.addEventListener("change", () => {
+        escalationTools.hidden = reviewDecision.value !== "escalated";
+      });
+
+      document.querySelectorAll("[data-run-attribution]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!currentJobId) return;
+          const jobId = currentJobId;
+          const requestGeneration = analysisGeneration;
+          const method = button.dataset.runAttribution;
+          const statusElement = document.querySelector(`#${method}-status`);
+          const featuresElement = document.querySelector(`#${method}-features`);
+          button.disabled = true;
+          statusElement.textContent = `Starting ${method.toUpperCase()} analysis...`;
+          featuresElement.replaceChildren();
+
+          try {
+            const startResponse = await fetch(
+              `/api/analyze/${encodeURIComponent(jobId)}/interpretability/${method}`,
+              { method: "POST" }
+            );
+            const started = await readJsonResponse(startResponse);
+            if (!startResponse.ok) {
+              throw new Error(started.error || `${method.toUpperCase()} could not start.`);
+            }
+
+            const timeoutAt = Date.now() + 720000;
+            let explanation = null;
+            while (Date.now() < timeoutAt) {
+              if (requestGeneration !== analysisGeneration) return;
+              statusElement.textContent =
+                `${method.toUpperCase()} is processing perturbed text with the model.`;
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+              const response = await fetch(
+                `/api/analyze/${encodeURIComponent(jobId)}/interpretability/${method}`
+              );
+              if (requestGeneration !== analysisGeneration) return;
+              const data = await readJsonResponse(response);
+              if (response.status === 202 && data.status === "processing") continue;
+              if (!response.ok) {
+                throw new Error(data.error || `${method.toUpperCase()} failed.`);
+              }
+              explanation = data.explanation;
+              break;
+            }
+            if (!explanation) throw new Error(`${method.toUpperCase()} timed out. Try again.`);
+
+            statusElement.textContent =
+              `${explanation.method} for assessment: ${explanation.assessment}. ${explanation.limitation}`;
+            featuresElement.replaceChildren(...explanation.features.map((feature) => {
+              const item = document.createElement("li");
+              item.textContent =
+                `"${feature.text}" — ${feature.direction} (weight ${feature.weight})`;
+              return item;
+            }));
+          } catch (error) {
+            if (requestGeneration === analysisGeneration) {
+              statusElement.textContent = error.message;
+            }
+          } finally {
+            button.disabled = false;
+          }
+        });
+      });
+
       document.querySelector("#clear-button").addEventListener("click", () => {
         form.reset();
         updateCharacterCount();
         result.hidden = true;
         status.textContent = "";
+        analysisGeneration += 1;
         currentJobId = null;
         explainButton.disabled = true;
         explanationPanel.hidden = true;
         humanReviewForm.reset();
         reviewRecordStatus.textContent = "Awaiting a human decision.";
+        reviewDecision.dispatchEvent(new Event("change"));
+        resetAttributionResults();
         listingText.focus();
       });
 
@@ -295,11 +401,14 @@ Internal Revenue Service`,
 
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        analysisGeneration += 1;
+        resetAttributionResults();
         status.textContent = "Starting analysis...";
         analyzeButton.disabled = true;
         explainButton.disabled = true;
         explanationPanel.hidden = true;
         humanReviewForm.reset();
+        reviewDecision.dispatchEvent(new Event("change"));
         reviewRecordStatus.textContent = "Awaiting a human decision.";
         currentJobId = null;
         result.hidden = true;

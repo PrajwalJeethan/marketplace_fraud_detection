@@ -27,7 +27,7 @@
         <dt>Decision policy</dt>
         <dd>The model returns one of three qualitative assessments: no clear signals, uncertain (human review recommended), or potential warning signs. These labels do not establish whether a message is fraudulent or safe. The user makes the final decision.</dd>
         <dt>Explanation</dt>
-        <dd>The app offers one on-demand LLM-generated post-hoc explanation with a summary and up to three input quotes. It is not a faithful record of internal reasoning and may be wrong; quoted text is checked against the submitted input.</dd>
+        <dd>The app offers an on-demand LLM-generated post-hoc explanation and optional LIME and SHAP text attributions during escalation review. These are approximate descriptions of model behaviour, not independent evidence, calibrated confidence, or proof of fraud. The LLM explanation is not a faithful record of internal reasoning and may be wrong; quoted text is checked against the submitted input.</dd>
         <dt>Data and retention</dt>
         <dd>Submitted text is sent to the configured Ollama endpoint and held in this app's server memory while an asynchronous job runs; this app does not write raw text to disk. A remote endpoint receives the text. Job records expire after {{ job_retention_minutes }} minutes. The input limit is {{ input_limit }} characters.</dd>
         <dt>Human control</dt>
